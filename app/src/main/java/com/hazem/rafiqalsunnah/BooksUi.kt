@@ -29,22 +29,23 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -58,6 +59,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -71,39 +73,26 @@ private fun displayName(ctx: Context, uri: Uri): String = runCatching {
     }
 }.getOrNull() ?: ""
 
-/** شاشة «كتبي»: قائمة كتب المستخدم + زر إضافة ملف. */
+/** شاشة «مجلداتي»: مجلدات المستخدم (اسم + عدد صفحات + ملف اختياري). */
 @Composable
 fun BooksScreen(st: AppState, onBack: () -> Unit) {
     val ctx = LocalContext.current
     val pal = LocalPal.current
-    var pending by remember { mutableStateOf<Uri?>(null) }
-    var nameTxt by remember { mutableStateOf("") }
-    var msg by remember { mutableStateOf("") }
+    var dlg by remember { mutableStateOf(false) }
     var del by remember { mutableStateOf<Book?>(null) }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            pending = uri
-            val n = displayName(ctx, uri)
-            nameTxt = n.substringBeforeLast('.').ifBlank { "كتاب جديد" }
-        }
-    }
+    var msg by remember { mutableStateOf("") }
     val books = remember(st.tick) { Books.list(ctx) }
-    AppBar("كتبي", onBack = onBack)
+    AppBar("مجلداتي", onBack = onBack)
     Column(Modifier.fillMaxSize()) {
         Surface(color = CardBg, modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp), shape = RoundedCornerShape(10.dp), shadowElevation = 1.dp) {
             Column(Modifier.padding(14.dp)) {
-                Button(onClick = {
-                    picker.launch(arrayOf(
-                        "application/pdf",
-                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                        "image/*"))
-                }, modifier = Modifier.fillMaxWidth()) {
+                Button(onClick = { dlg = true }, modifier = Modifier.fillMaxWidth()) {
                     Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("إضافة ملف", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    Text("إضافة مجلد", fontSize = 15.sp, fontWeight = FontWeight.Bold)
                 }
                 Spacer(Modifier.height(6.dp))
-                Text("وورد (.docx) أو PDF أو صورة. الصورة = صفحة واحدة. سمّي الكتاب زي ما تحب، وهيبان هنا جاهز للمتابعة.",
+                Text("اسم من اختيارك وعدد صفحات. الملف اختياري: لو رفعته تقدر تقراه جوه التطبيق، ولو ما رفعتوش التتبع شغال عادي.",
                     fontSize = 12.sp, color = SubText)
                 if (msg.isNotBlank()) { Spacer(Modifier.height(6.dp)); Text(msg, fontSize = 13.sp, color = pal.miss) }
             }
@@ -113,8 +102,8 @@ fun BooksScreen(st: AppState, onBack: () -> Unit) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(Icons.Default.MenuBook, contentDescription = null, tint = SubText, modifier = Modifier.size(56.dp))
                     Spacer(Modifier.height(10.dp))
-                    Text("مفيش كتب لسه", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = TextDark)
-                    Text("اضغط «إضافة ملف» واختار ملف من جهازك", fontSize = 13.sp, color = SubText)
+                    Text("مفيش مجلدات لسه", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = TextDark)
+                    Text("اضغط «إضافة مجلد» واكتب الاسم وعدد الصفحات", fontSize = 13.sp, color = SubText)
                 }
             }
         } else {
@@ -125,7 +114,7 @@ fun BooksScreen(st: AppState, onBack: () -> Unit) {
                         Row(Modifier.padding(horizontal = 12.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f).clickable { st.vol = b.id; st.go(Scr.BookPages) }) {
                                 Text(b.name, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = TextDark)
-                                Text(Books.kindLabel(b.kind) + " · " + num(b.pages) + " صفحة", fontSize = 12.sp, color = SubText)
+                                Text(num(b.pages) + " صفحة · " + Books.kindLabel(b.kind), fontSize = 12.sp, color = SubText)
                             }
                             IconButton(onClick = { del = b }) { Icon(Icons.Default.Delete, contentDescription = "حذف", tint = SubText, modifier = Modifier.size(20.dp)) }
                         }
@@ -134,44 +123,81 @@ fun BooksScreen(st: AppState, onBack: () -> Unit) {
             }
         }
     }
-    val p = pending
-    if (p != null) {
-        AlertDialog(
-            onDismissRequest = { pending = null },
-            title = { Text("اسم الكتاب") },
-            text = {
-                Column {
-                    OutlinedTextField(value = nameTxt, onValueChange = { nameTxt = it }, singleLine = true, label = { Text("الاسم") })
-                    Spacer(Modifier.height(8.dp))
-                    Text("هقرا الملف وأحسب صفحاته لوحدي.", fontSize = 12.sp, color = SubText)
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    pending = null
-                    val b = Books.add(ctx, p, nameTxt)
-                    msg = if (b == null) "مش عارف أقرا الملف ده" else "تمت إضافة «" + b.name + "» — " + num(b.pages) + " صفحة"
-                    st.bump()
-                }) { Text("إضافة") }
-            },
-            dismissButton = { TextButton(onClick = { pending = null }) { Text("إلغاء") } }
-        )
-    }
+    if (dlg) AddBookDialog(st) { dlg = false; msg = "" }
     val d = del
     if (d != null) {
         AlertDialog(
             onDismissRequest = { del = null },
-            title = { Text("حذف الكتاب") },
-            text = { Text("هيتشال «" + d.name + "» وملفه من التطبيق. سجل الحفظ اللي اتسجل قبل كده مش هيتأثر.") },
-            confirmButton = {
-                TextButton(onClick = { Books.remove(ctx, d.id); del = null; st.bump() }) { Text("حذف") }
-            },
+            title = { Text("حذف المجلد") },
+            text = { Text("هيتشال «" + d.name + "» من قائمتك. الصفحات اللي سجلتها قبل كده مش هتتمسح.") },
+            confirmButton = { TextButton(onClick = { Books.remove(ctx, d.id); del = null; st.bump() }) { Text("حذف") } },
             dismissButton = { TextButton(onClick = { del = null }) { Text("إلغاء") } }
         )
     }
 }
 
-/** صفحة صفحات الكتاب: تحديد صفحات وتسجيل حفظ أو مراجعة، وفتح الصفحة للقراءة. */
+/** إضافة مجلد: الاسم وعدد الصفحات مطلوبين، والملف اختياري. */
+@Composable
+private fun AddBookDialog(st: AppState, onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    var name by remember { mutableStateOf("") }
+    var pages by remember { mutableStateOf("") }
+    var uri by remember { mutableStateOf<Uri?>(null) }
+    var fileName by remember { mutableStateOf("") }
+    var err by remember { mutableStateOf("") }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u ->
+        if (u != null) {
+            uri = u
+            fileName = displayName(ctx, u)
+            if (name.isBlank()) name = fileName.substringBeforeLast('.')
+            val sug = Books.suggestedPages(ctx, u)
+            if (sug > 0) pages = sug.toString()
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("مجلد جديد") },
+        text = {
+            Column(Modifier.height(320.dp).verticalScroll(rememberScrollState())) {
+                OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true,
+                    label = { Text("الاسم") }, modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(value = pages, onValueChange = { pages = it.filter { ch -> ch.isDigit() } }, singleLine = true,
+                    label = { Text("عدد الصفحات") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(10.dp))
+                OutlinedButton(onClick = {
+                    picker.launch(arrayOf(
+                        "application/pdf",
+                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                        "image/*"))
+                }, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (uri == null) "إرفاق ملف (اختياري)" else "تغيير الملف")
+                }
+                if (uri != null) {
+                    Spacer(Modifier.height(6.dp))
+                    Text("مرفق: " + fileName, fontSize = 12.sp, color = SubText)
+                    Text("عدد الصفحات مقدَّر من الملف — عدّله لو مختلف.", fontSize = 12.sp, color = SubText)
+                }
+                if (err.isNotBlank()) { Spacer(Modifier.height(6.dp)); Text(err, fontSize = 13.sp, color = LocalPal.current.miss) }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val n = pages.toIntOrNull() ?: 0
+                if (name.isBlank()) { err = "اكتب اسم المجلد" }
+                else if (n <= 0) { err = "اكتب عدد الصفحات" }
+                else {
+                    val b = Books.add(ctx, name, n, uri)
+                    if (b == null) err = "مش عارف أضيف المجلد" else { st.bump(); onClose() }
+                }
+            }) { Text("إضافة") }
+        },
+        dismissButton = { TextButton(onClick = onClose) { Text("إلغاء") } }
+    )
+}
+
+/** صفحة صفحات المجلد: تحديد صفحات وتسجيل حفظ أو مراجعة، وفتح الصفحة لو فيه ملف. */
 @Composable
 fun BookPagesScreen(st: AppState, data: Map<Long, PageRec>, today: Long, bookId: Int, onBack: () -> Unit) {
     val ctx = LocalContext.current
@@ -179,15 +205,15 @@ fun BookPagesScreen(st: AppState, data: Map<Long, PageRec>, today: Long, bookId:
     val book = remember(bookId, st.tick) { Books.list(ctx).firstOrNull { it.id == bookId } }
     var selected by remember(bookId) { mutableStateOf<Set<Int>>(emptySet()) }
     if (book == null) {
-        AppBar("كتاب", onBack = onBack)
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("الكتاب مش موجود", color = SubText) }
+        AppBar("مجلد", onBack = onBack)
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("المجلد مش موجود", color = SubText) }
         return
     }
     AppBar(book.name, onBack = onBack)
     Column(Modifier.fillMaxSize()) {
         Surface(color = CardBg, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp)) {
-                Text(Books.kindLabel(book.kind) + " · " + num(book.pages) + " صفحة", fontSize = 12.sp, color = SubText)
+                Text(num(book.pages) + " صفحة · " + Books.kindLabel(book.kind), fontSize = 12.sp, color = SubText)
                 Spacer(Modifier.height(4.dp))
                 Text(
                     if (selected.isEmpty()) "اضغط على رقم الصفحة لتحديدها"
@@ -237,22 +263,25 @@ fun BookPagesScreen(st: AppState, data: Map<Long, PageRec>, today: Long, bookId:
                 ) { Text("مراجعة", fontSize = 13.sp) }
                 Button(
                     onClick = { if (selected.size == 1) { st.jumpPage = selected.first(); st.go(Scr.BookViewer) } },
-                    enabled = selected.size == 1, modifier = Modifier.weight(1f)
+                    enabled = selected.size == 1 && book.hasFile, modifier = Modifier.weight(1f)
                 ) { Text("اقرأ", fontSize = 13.sp) }
             }
         }
     }
 }
 
-/** قارئ صفحة واحدة من كتاب المستخدم: PDF أو صورة أو نص وورد. */
+/** قارئ صفحة من ملف المجلد المرفق: PDF أو صورة أو نص وورد. */
 @Composable
 fun BookViewerScreen(st: AppState, bookId: Int, onBack: () -> Unit) {
     val ctx = LocalContext.current
     val book = remember(bookId, st.tick) { Books.list(ctx).firstOrNull { it.id == bookId } }
     var page by remember(bookId) { mutableStateOf(st.jumpPage.coerceAtLeast(1)) }
-    if (book == null) {
-        AppBar("قراءة", onBack = onBack)
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("الكتاب مش موجود", color = SubText) }
+    if (book == null || !book.hasFile) {
+        AppBar(book?.name ?: "قراءة", onBack = onBack)
+        Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+            Text("المجلد ده من غير ملف مرفق — التتبع شغال بعدد الصفحات، ومفيش صفحات تتقرا جوه التطبيق.",
+                color = SubText, fontSize = 14.sp, textAlign = TextAlign.Center)
+        }
         return
     }
     val f = remember(bookId, st.tick) { Books.file(ctx, book) }
@@ -261,7 +290,8 @@ fun BookViewerScreen(st: AppState, bookId: Int, onBack: () -> Unit) {
         Surface(color = CardBg, modifier = Modifier.fillMaxWidth()) {
             Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = { if (page > 1) page -= 1 }, enabled = page > 1) { Text("السابق") }
-                Text("صفحة " + num(page) + " من " + num(book.pages), fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), textAlign = TextAlign.Center)
+                Text("صفحة " + num(page) + " من " + num(book.pages), fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f), textAlign = TextAlign.Center)
                 TextButton(onClick = { if (page < book.pages) page += 1 }, enabled = page < book.pages) { Text("التالي") }
             }
         }
@@ -280,17 +310,15 @@ fun BookViewerScreen(st: AppState, bookId: Int, onBack: () -> Unit) {
                         value = withContext(Dispatchers.IO) { decodeImage(f) }
                     }
                     val b = bmp
-                    if (b == null) Box(Modifier.fillMaxWidth().height(300.dp), contentAlignment = Alignment.Center) { Text("بيتجهّز…", color = SubText) }
+                    if (b == null) Box(Modifier.fillMaxWidth().height(300.dp), contentAlignment = Alignment.Center) { Text("بيتجّهز…", color = SubText) }
                     else Image(b.asImageBitmap(), contentDescription = null, modifier = Modifier.fillMaxWidth(), contentScale = ContentScale.FillWidth)
                 }
                 else -> {
                     val pages = remember(bookId) { Books.docxPagesText(f, Books.linesPerPage(ctx)) }
                     val lines = pages.getOrNull(page - 1) ?: emptyList()
                     Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                        lines.forEach { ln ->
-                            Text(ln, fontSize = 17.sp, color = TextDark, modifier = Modifier.padding(bottom = 8.dp))
-                        }
-                        if (lines.isEmpty()) Text("الصفحة فاضية", color = SubText)
+                        lines.forEach { ln -> Text(ln, fontSize = 17.sp, color = TextDark, modifier = Modifier.padding(bottom = 8.dp)) }
+                        if (lines.isEmpty()) Text("مفيش نص في الصفحة دي من الملف", color = SubText)
                     }
                 }
             }
