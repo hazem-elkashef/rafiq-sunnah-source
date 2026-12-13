@@ -424,7 +424,7 @@ class AppState(val store: Store) {
     }
 }
 
-enum class Scr { Home, Track, Mid, Library, Reader, Grid, Volume, Schedule, Estimator, Settings, Merits, List, Rawi, RawiQuiz, RawiHadith, Files, Books, BookPages, BookViewer, BookRead, BookRecord, RawiBabs, ReadPick, Privacy }
+enum class Scr { Home, Track, Mid, Library, Reader, Grid, Volume, Schedule, Estimator, Settings, List, Rawi, RawiQuiz, RawiHadith, Files, Books, BookPages, BookViewer, BookRead, BookRecord, RawiBabs, ReadPick, Privacy }
 
 // ---------- actions ----------
 fun memorize(st: AppState, vol: Int, pages: List<Int>, iv: Int? = null) {
@@ -650,7 +650,6 @@ fun Root() {
                             Scr.List -> StateListScreen(st, data, today, st.listMode, { st.back() })
                             Scr.Estimator -> EstimatorScreen(st, data, today, { st.back() })
                             Scr.Settings -> SettingsScreen(st, { st.back() })
-                            Scr.Merits -> MeritsScreen({ st.back() })
                             Scr.Privacy -> PrivacyScreen({ st.back() })
                         }
                     }
@@ -688,6 +687,7 @@ fun HomeScreen(st: AppState, data: Map<Long, PageRec>, today: Long, onMenu: () -
     val rp = remember { ReaderPrefs(ctx) }
     val unit = st.store.unit
     val bdata = remember(st.tick) { st.store.bookSnapshot() }
+    val unitWord = if (unit == "page") "صفحة" else "حديث"
     // الكتب الثلاثة بنفس وحدة الحفظ المختارة: هي أساس اللوحة، لا مجلداته وحدها
     val three = remember(unit, st.tick, today) {
         RawiCatalog.books.map { bk ->
@@ -787,8 +787,8 @@ fun HomeScreen(st: AppState, data: Map<Long, PageRec>, today: Long, onMenu: () -
             Column(Modifier.padding(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f).padding(end = 6.dp), horizontalAlignment = Alignment.Start) {
-                        LegendRow(pal.mem, "محفوظ", green, pal.mem, countColor = pal.mem) { st.listMode = 0; st.go(Scr.List) }
-                        LegendRow(pal.miss, "يحتاج مراجعة", red, pal.miss, countColor = pal.miss) { st.listMode = 1; st.go(Scr.List) }
+                        LegendRow(pal.mem, "محفوظ", green, pal.mem, countColor = pal.mem, unitWord = unitWord) { st.listMode = 0; st.go(Scr.List) }
+                        LegendRow(pal.miss, "يحتاج مراجعة", red, pal.miss, countColor = pal.miss, unitWord = unitWord) { st.listMode = 1; st.go(Scr.List) }
                         LegendRow(Color(0xFF424242), "غير محفوظ", grey, Color(0xFF424242), countColor = Color(0xFF424242)) { st.listMode = 2; st.go(Scr.List) }
                     }
                     Box(Modifier.weight(1.45f).height(136.dp), contentAlignment = Alignment.Center) {
@@ -901,7 +901,7 @@ fun Donut(green: Int, red: Int, grey: Int, pal: Pal, total: Int, dia: Int = 280,
 }
 
 @Composable
-fun LegendRow(color: Color, label: String, count: Int, textColor: Color, countColor: Color = SubText, onClick: () -> Unit) {
+fun LegendRow(color: Color, label: String, count: Int, textColor: Color, countColor: Color = SubText, unitWord: String = "صفحة", onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable { onClick() }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(16.dp).background(color, RoundedCornerShape(3.dp)))
         Spacer(Modifier.width(8.dp))
@@ -909,7 +909,7 @@ fun LegendRow(color: Color, label: String, count: Int, textColor: Color, countCo
             // الاسم بلونه وبحجم مقروء، في سطر واحد لا يلتفّ
             Text(label, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = textColor,
                 maxLines = 1, softWrap = false)
-            Text(num(count) + " صفحة", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = countColor, maxLines = 1)
+            Text(num(count) + " " + unitWord, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = countColor, maxLines = 1)
         }
     }
 }
@@ -1492,12 +1492,12 @@ fun EstimatorScreen(st: AppState, data: Map<Long, PageRec>, today: Long, onBack:
         val pool = remember(b.v) { QuizData.forBook(ctxE, b.v) }
         val rows = remember(b.v, bookUnit, st.tick, scope) {
             bookRows(pool, b.v, bookUnit, rpE.perPage, bdata, today)
-                .filter { row -> row.hadiths.any { n -> pool.firstOrNull { it.n == n }?.let { h -> scope.allows(b.v, h.k, h.b) } ?: false } }
+                .filter { row -> row.hadiths.any { n -> pool.firstOrNull { it.n == n }?.let { h -> scope.allows(b.v, h.k, h.b) } ?: true } }
         }
         bookUnitsTotal += rows.size
         bookUnitsDone += rows.count { it.rec != null }
     }
-    val total = Books.totalPages(ctxE) + bookUnitsTotal
+    val total = Books.totalPages(ctxE).coerceAtLeast(0) + bookUnitsTotal
     if (total == 0) {
         AppBar("تقدير تاريخ الختم", onBack = onBack, icon = Icons.Default.CalendarMonth)
         Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
@@ -1914,8 +1914,6 @@ fun SettingsScreenBody(st: AppState, onBack: () -> Unit) {
         WordStyleSettingRow()
 
         SectionHeader("المزيد")
-        SettingRow("فضل حفظ السنة", onClick = { st.go(Scr.Merits) },
-            icon = Icons.Default.MenuBook, iconTint = tint(Color(0xFF5D4037)))
         SettingRow("الملفات والنسخ الاحتياطي", "استيراد، نسخة احتياطية، استرجاع", onClick = { st.go(Scr.Files) },
             icon = Icons.Default.Folder, iconTint = tint(Color(0xFF00695C)))
         SettingRow("تقييم البرنامج", "افتح صفحة المتجر", onClick = {
@@ -2174,25 +2172,6 @@ fun BgDots(colors: List<Int>, selected: Int, onPick: (Int) -> Unit) {
 }
 
 // ---------- merits ----------
-@Composable
-fun MeritsScreen(onBack: () -> Unit) {
-    val items = listOf(
-        "«من سلك طريقًا يطلب فيه علمًا سلك الله به طريقًا من طرق الجنة» — رواه مسلم",
-        "«نضّر الله امرأً سمع مني حديثًا فحفظه حتى يبلّغه» — رواه الترمذي وقال: حسن صحيح",
-        "«بلغوا عني ولو آية» — رواه البخاري",
-        "«خيركم من تعلّم القرآن وعلّمه» — رواه البخاري",
-        "«من حفظ على أمتي أربعين حديثًا من أمر دينها بعثه الله يوم القيامة في زمرة الفقهاء والعلماء» — رواه ابن عبد البر وحسّنه جمع من أهل العلم"
-    )
-    AppBar("فضل حفظ السنة", onBack = onBack, icon = Icons.Default.AutoStories)
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        items.forEach {
-            Surface(color = CardBg, modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp), shape = RoundedCornerShape(8.dp)) {
-                Text(it, fontSize = 14.sp, modifier = Modifier.padding(14.dp))
-            }
-        }
-        Spacer(Modifier.height(20.dp))
-    }
-}
 
 // ---------- landing ----------
 @Composable
