@@ -189,6 +189,14 @@ fun fmtDayDate(ts: Long): String {
 }
 
 private val AR = charArrayOf('٠','١','٢','٣','٤','٥','٦','٧','٨','٩')
+/** عدّ عربي سليم: واحد، مثنّى، جمع قلة (٣-١٠)، تمييز مفرد (١١+). */
+fun arCount(n: Int, one: String, two: String, few: String, many: String): String = when {
+    n == 1 -> one
+    n == 2 -> two
+    n in 3..10 -> num(n) + " " + few
+    else -> num(n) + " " + many
+}
+
 fun num(n: Int): String = n.toString().map { if (it in '0'..'9') AR[it - '0'] else it }.joinToString("")
 fun hhmm(h: Int): String = "${num(h)}:٠٠"
 /** ١٢ ساعة بصيغة ص/م. */
@@ -964,7 +972,7 @@ fun StateListScreen(st: AppState, data: Map<Long, PageRec>, today: Long, mode: I
     AppBar(title + " · " + num(totalRows), onBack = onBack)
     if (totalRows == 0) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text("لا توجد صفحات", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = SubText)
+            Text(if (st.store.unit == "page") "لا توجد صفحات" else "لا توجد أحاديث", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = SubText)
         }
     } else {
         LazyColumn(Modifier.fillMaxSize().navigationBarsPadding()) {
@@ -1055,7 +1063,7 @@ fun PickerScreen(st: AppState, data: Map<Long, PageRec>, today: Long, onBack: ()
                 Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(bk.name, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = TextDark, modifier = Modifier.weight(1f))
-                        Text(if (unit == "page") num(rows.size) + " صفحة" else num(rows.size) + " حديثًا", fontSize = 12.sp, color = SubText)
+                        Text(if (unit == "page") arCount(rows.size, "صفحة واحدة", "صفحتان", "صفحات", "صفحة") else arCount(rows.size, "حديث واحد", "حديثان", "أحاديث", "حديثًا"), fontSize = 12.sp, color = SubText)
                     }
                     Spacer(Modifier.height(6.dp))
                     StateBar(g = g, r = r, n = n, height = 14)
@@ -1099,7 +1107,7 @@ fun PickerScreen(st: AppState, data: Map<Long, PageRec>, today: Long, onBack: ()
                     Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(bk.name, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = TextDark, modifier = Modifier.weight(1f))
-                            Text(num(bk.pages) + " صفحة", fontSize = 12.sp, color = SubText)
+                            Text(arCount(bk.pages, "صفحة واحدة", "صفحتان", "صفحات", "صفحة"), fontSize = 12.sp, color = SubText)
                         }
                         Spacer(Modifier.height(6.dp))
                         Row {
@@ -1227,7 +1235,7 @@ fun VolumeScreen(st: AppState, data: Map<Long, PageRec>, today: Long, volNum: In
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(v.title, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                        Text("${v.sub} · ${num(v.pages)} صفحة · ${num(v.books.size)} كتابًا", fontSize = 13.sp, color = SubText)
+                        Text("${v.sub} · " + arCount(v.pages, "صفحة واحدة", "صفحتان", "صفحات", "صفحة") + " · " + arCount(v.books.size, "كتاب واحد", "كتابان", "كتب", "كتابًا"), fontSize = 13.sp, color = SubText)
                     }
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, contentDescription = "خيارات", tint = TextDark) }
@@ -1454,7 +1462,7 @@ fun ScheduleScreen(st: AppState, data: Map<Long, PageRec>, today: Long, onBack: 
                     Surface(color = CardBg, modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 5.dp), shape = RoundedCornerShape(8.dp)) {
                         Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text((if (isLate) "⚠ " else "") + RawiCatalog.nameOf(bv) + " · " + num(cnt) + (if (unitS == "page") " صفحة" else " حديثًا"),
+                                Text((if (isLate) "⚠ " else "") + RawiCatalog.nameOf(bv) + " · " + (if (unitS == "page") arCount(cnt, "صفحة واحدة", "صفحتان", "صفحات", "صفحة") else arCount(cnt, "حديث واحد", "حديثان", "أحاديث", "حديثًا")),
                                     fontSize = 13.sp, color = pal.miss, fontWeight = FontWeight.Bold)
                                 Text(fmtDate(day), fontSize = 12.sp, color = SubText, modifier = Modifier.padding(top = 2.dp))
                             }
@@ -1504,7 +1512,7 @@ fun EstimatorScreen(st: AppState, data: Map<Long, PageRec>, today: Long, onBack:
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("أضف مجلدًا أولًا", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = TextDark)
                 Spacer(Modifier.height(6.dp))
-                Text("تقدير تاريخ الختم بيحتاج مجلداتك وصفحاتها.", fontSize = 14.sp, color = SubText, textAlign = TextAlign.Center)
+                Text("تقدير تاريخ الختم بيحتاج صفحات أو أحاديث تسجّلها الأول.", fontSize = 14.sp, color = SubText, textAlign = TextAlign.Center)
             }
         }
         return
@@ -1678,7 +1686,7 @@ fun IntervalDialog(current: Int?, dflt: Int, onPick: (Int?) -> Unit, onDismiss: 
                 Text(ivLabel(v), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = pal.miss)
                 if (v == 0) {
                     Spacer(Modifier.height(4.dp))
-                    Text("لا مراجعة قادمة لهذه الصفحات — تبقى محفوظة ولا تدخل الجدول", fontSize = 12.sp, color = SubText, textAlign = TextAlign.Center)
+                    Text("لا مراجعة قادمة لهذا العنصر، يبقى محفوظًا ولا يدخل الجدول", fontSize = 12.sp, color = SubText, textAlign = TextAlign.Center)
                 }
                 if (current != null) {
                     Spacer(Modifier.height(8.dp))
@@ -1709,7 +1717,7 @@ fun FilesScreen(st: AppState, onBack: () -> Unit) {
             if (text == null) msg = "تعذّر قراءة الملف"
             else {
                 val n = runCatching { Backup.importJson(st.store, text) }.getOrDefault(-1)
-                msg = if (n < 0) "الملف مش نسخة احتياطية صحيحة" else "تم استيراد " + num(n) + " صفحة"
+                msg = if (n < 0) "الملف مش نسخة احتياطية صحيحة" else "تم استيراد " + arCount(n, "سجل واحد", "سجلين", "سجلات", "سجلًا")
                 if (n >= 0) st.bump()
             }
         }
