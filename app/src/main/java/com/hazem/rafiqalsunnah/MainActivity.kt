@@ -789,7 +789,7 @@ fun HomeScreen(st: AppState, data: Map<Long, PageRec>, today: Long, onMenu: () -
                     Column(Modifier.weight(1f).padding(end = 6.dp), horizontalAlignment = Alignment.Start) {
                         LegendRow(pal.mem, "محفوظ", green, pal.mem, countColor = pal.mem, unitWord = unitWord) { st.listMode = 0; st.go(Scr.List) }
                         LegendRow(pal.miss, "يحتاج مراجعة", red, pal.miss, countColor = pal.miss, unitWord = unitWord) { st.listMode = 1; st.go(Scr.List) }
-                        LegendRow(Color(0xFF424242), "غير محفوظ", grey, Color(0xFF424242), countColor = Color(0xFF424242)) { st.listMode = 2; st.go(Scr.List) }
+                        LegendRow(Color(0xFF424242), "غير محفوظ", grey, Color(0xFF424242), countColor = Color(0xFF424242), unitWord = unitWord) { st.listMode = 2; st.go(Scr.List) }
                     }
                     Box(Modifier.weight(1.45f).height(136.dp), contentAlignment = Alignment.Center) {
                         Donut(green, red, grey, pal, total, dia = 136, stroke = 22)
