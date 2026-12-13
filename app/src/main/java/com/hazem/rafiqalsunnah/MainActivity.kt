@@ -491,7 +491,7 @@ fun Root() {
     }
     LaunchedEffect(Unit) {
         if (Build.VERSION.SDK_INT >= 33) perm.launch("android.permission.POST_NOTIFICATIONS")
-        LinksSource.refresh(ctx)
+        if (Features.LINKS) LinksSource.refresh(ctx)
         st.bump()
     }
     if (BuildConfig.SELF_UPDATE) UpdateChecker()
@@ -508,9 +508,9 @@ fun Root() {
                                 Text("رفيق حفظ السُّنَّة", color = Color(ColMemDef), fontSize = 20.sp, fontWeight = FontWeight.Bold,
                                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp))
                                 DrawerItem(Icons.Default.Home, "الرئيسية", tint(Color(0xFF455A64))) { st.goRoot(Scr.Track); scope.launch { drawerState.close() } }
-                                DrawerItem(Icons.Default.LibraryBooks, "تصفح وقراءة المجلدات", tint(Color(0xFF00695C))) { st.goRoot(Scr.Library); scope.launch { drawerState.close() } }
-                                DrawerItem(Icons.Default.Send, "روابط مهمة (الصوتيات والشروح)", tint(Color(0xFF229ED9))) { st.goRoot(Scr.Links); scope.launch { drawerState.close() } }
-                                DrawerItem(Icons.Default.Check, "تسجيل الحفظ أو المراجعة", Color(ColMemDef)) { st.goRoot(Scr.Grid); scope.launch { drawerState.close() } }
+                                if (Features.VOLUMES) DrawerItem(Icons.Default.LibraryBooks, "تصفح وقراءة المجلدات", tint(Color(0xFF00695C))) { st.goRoot(Scr.Library); scope.launch { drawerState.close() } }
+                                if (Features.LINKS) DrawerItem(Icons.Default.Send, "روابط مهمة (الصوتيات والشروح)", tint(Color(0xFF229ED9))) { st.goRoot(Scr.Links); scope.launch { drawerState.close() } }
+                                if (Features.VOLUMES) DrawerItem(Icons.Default.Check, "تسجيل الحفظ أو المراجعة", Color(ColMemDef)) { st.goRoot(Scr.Grid); scope.launch { drawerState.close() } }
                                 DrawerItem(Icons.Default.DateRange, "جدول المراجعة", SubText) { st.goRoot(Scr.Schedule); scope.launch { drawerState.close() } }
                                 DrawerItem(Icons.Default.Folder, "الملفات", tint(Color(0xFF00695C))) { st.goRoot(Scr.Files); scope.launch { drawerState.close() } }
                                 DrawerItem(Icons.Default.Settings, "إعدادات", tint(Color(0xFF6D4C41))) { st.goRoot(Scr.Settings); scope.launch { drawerState.close() } }
@@ -536,7 +536,7 @@ fun Root() {
             ) {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                     Column(Modifier.fillMaxSize().background(ScreenBg).statusBarsPadding()) {
-                        when (st.scr) {
+                        when (if (Features.routeAllowed(st.scr)) st.scr else Scr.Track) {
                             Scr.Home -> HomeScreen(st, data, today, { scope.launch { drawerState.open() } })
                             Scr.Track -> HomeScreen(st, data, today, { scope.launch { drawerState.open() } })
                             Scr.Mid -> MidScreen(st, { st.back() })
@@ -572,13 +572,13 @@ fun Root() {
 fun MidScreen(st: AppState, onBack: () -> Unit) {
     AppBar("تسجيل حفظ أو مراجعة", onBack = onBack, greenTitle = true)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 8.dp)) {
-        BigChoiceCard(Icons.Default.Check, "تسجيل مراجعة أو حفظ", "اختَر المجلد اللي حفظت أو راجعت فيه", Color(ColMemDef)) { st.go(Scr.Grid) }
+        if (Features.VOLUMES) BigChoiceCard(Icons.Default.Check, "تسجيل مراجعة أو حفظ", "اختَر المجلد اللي حفظت أو راجعت فيه", Color(ColMemDef)) { st.go(Scr.Grid) }
         Spacer(Modifier.height(10.dp))
-        BigChoiceCard(Icons.Default.LibraryBooks, "تصفح المجلدات", "افتح المجلد واقرأ صفحاته", tint(Color(0xFF00695C))) { st.go(Scr.Library) }
+        if (Features.VOLUMES) BigChoiceCard(Icons.Default.LibraryBooks, "تصفح المجلدات", "افتح المجلد واقرأ صفحاته", tint(Color(0xFF00695C))) { st.go(Scr.Library) }
         Spacer(Modifier.height(10.dp))
         BigChoiceCard(Icons.Default.Person, "من الراوي", "اختبر حفظك لأسماء رواة الأحاديث", tint(Color(0xFF6A1B9A))) { st.go(Scr.Rawi) }
         Spacer(Modifier.height(10.dp))
-        BigChoiceCard(Icons.Default.Send, "روابط مهمة (الصوتيات والشروح)", "صوتيات الجمع بين الصحيحين وروابط أخرى", tint(Color(0xFF229ED9))) { st.go(Scr.Links) }
+        if (Features.LINKS) BigChoiceCard(Icons.Default.Send, "روابط مهمة (الصوتيات والشروح)", "صوتيات الجمع بين الصحيحين وروابط أخرى", tint(Color(0xFF229ED9))) { st.go(Scr.Links) }
     }
 }
 
@@ -1346,6 +1346,7 @@ fun FilesScreen(st: AppState, onBack: () -> Unit) {
     AppBar("الملفات", onBack = onBack)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 22.dp)) {
 
+        if (Features.VOLUME_IMPORT) {
         SectionHeader("ملفات المجلدات")
         Surface(color = CardBg, modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp),
             shape = RoundedCornerShape(12.dp), shadowElevation = 1.dp) {
@@ -1361,6 +1362,7 @@ fun FilesScreen(st: AppState, onBack: () -> Unit) {
             }
         }
 
+        }
         SectionHeader("النسخة الاحتياطية")
         Surface(color = CardBg, modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp),
             shape = RoundedCornerShape(12.dp), shadowElevation = 1.dp) {
@@ -1714,7 +1716,7 @@ fun LandingScreen(st: AppState, onMenu: () -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Spacer(Modifier.height(6.dp))
         BigTile(Icons.Default.CheckCircle, "تسجيل ومتابعة الحفظ", "تسجيل الحفظ والمراجعة، الجدول، تقدير الختم", Color(ColMemDef)) { st.go(Scr.Track) }
-        BigTile(Icons.Default.MenuBook, "تصفح وقراءة المجلدات", "اقرأ المجلدات الـ١٢ داخل التطبيق مع العلامات وحفظ آخر موضع", tint(Color(0xFF00695C))) { st.go(Scr.Library) }
+        if (Features.VOLUMES) BigTile(Icons.Default.MenuBook, "تصفح وقراءة المجلدات", "اقرأ المجلدات الـ١٢ داخل التطبيق مع العلامات وحفظ آخر موضع", tint(Color(0xFF00695C))) { st.go(Scr.Library) }
         val last = st.store.lastVol
         if (last > 0 && Library.isAvailable(ctx, last)) {
             Surface(color = CardBg, shape = RoundedCornerShape(10.dp), shadowElevation = 1.dp,
@@ -1729,7 +1731,7 @@ fun LandingScreen(st: AppState, onMenu: () -> Unit) {
                 }
             }
         }
-        BigLinkButton { st.go(Scr.Links) }
+        if (Features.LINKS) BigLinkButton { st.go(Scr.Links) }
         Spacer(Modifier.height(20.dp))
     }
 }
