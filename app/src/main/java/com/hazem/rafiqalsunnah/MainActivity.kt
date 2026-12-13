@@ -346,7 +346,7 @@ class AppState(val store: Store) {
     }
 }
 
-enum class Scr { Home, Track, Mid, Library, Reader, Links, Grid, Volume, Schedule, Estimator, Settings, Merits, List, Rawi, RawiBooks, RawiBabs, RawiQuiz, RawiHadith, Files }
+enum class Scr { Home, Track, Mid, Library, Reader, Links, Grid, Volume, Schedule, Estimator, Settings, Merits, List, Rawi, RawiBooks, RawiBabs, RawiQuiz, RawiHadith, Files, Books, BookPages, BookViewer }
 
 // ---------- actions ----------
 fun memorize(st: AppState, vol: Int, pages: List<Int>, iv: Int? = null) {
@@ -511,6 +511,7 @@ fun Root() {
                                 if (Features.VOLUMES) DrawerItem(Icons.Default.LibraryBooks, "تصفح وقراءة المجلدات", tint(Color(0xFF00695C))) { st.goRoot(Scr.Library); scope.launch { drawerState.close() } }
                                 if (Features.LINKS) DrawerItem(Icons.Default.Send, "روابط مهمة (الصوتيات والشروح)", tint(Color(0xFF229ED9))) { st.goRoot(Scr.Links); scope.launch { drawerState.close() } }
                                 if (Features.VOLUMES) DrawerItem(Icons.Default.Check, "تسجيل الحفظ أو المراجعة", Color(ColMemDef)) { st.goRoot(Scr.Grid); scope.launch { drawerState.close() } }
+                                DrawerItem(Icons.Default.Folder, "كتبي", Color(ColMemDef)) { st.goRoot(Scr.Books); scope.launch { drawerState.close() } }
                                 DrawerItem(Icons.Default.DateRange, "جدول المراجعة", SubText) { st.goRoot(Scr.Schedule); scope.launch { drawerState.close() } }
                                 DrawerItem(Icons.Default.Folder, "الملفات", tint(Color(0xFF00695C))) { st.goRoot(Scr.Files); scope.launch { drawerState.close() } }
                                 DrawerItem(Icons.Default.Settings, "إعدادات", tint(Color(0xFF6D4C41))) { st.goRoot(Scr.Settings); scope.launch { drawerState.close() } }
@@ -540,6 +541,9 @@ fun Root() {
                             Scr.Home -> HomeScreen(st, data, today, { scope.launch { drawerState.open() } })
                             Scr.Track -> HomeScreen(st, data, today, { scope.launch { drawerState.open() } })
                             Scr.Mid -> MidScreen(st, { st.back() })
+                            Scr.Books -> BooksScreen(st, { st.back() })
+                            Scr.BookPages -> BookPagesScreen(st, data, today, st.vol, { st.back() })
+                            Scr.BookViewer -> BookViewerScreen(st, st.vol, { st.back() })
                             Scr.Library -> LibraryScreen(st, { st.back() }, { n -> st.vol = n; st.go(Scr.Reader) })
                             Scr.Reader -> ReaderScreen(st, st.vol, { st.back() })
                             Scr.Rawi -> RawiVolumesScreen(st, { st.back() })
@@ -572,6 +576,8 @@ fun Root() {
 fun MidScreen(st: AppState, onBack: () -> Unit) {
     AppBar("تسجيل حفظ أو مراجعة", onBack = onBack, greenTitle = true)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 8.dp)) {
+        BigChoiceCard(Icons.Default.Folder, "كتبي", "أضف ملف من جهازك، وسمّيه، وسجّل حفظك ومراجعتك", Color(ColMemDef)) { st.go(Scr.Books) }
+        Spacer(Modifier.height(10.dp))
         if (Features.VOLUMES) BigChoiceCard(Icons.Default.Check, "تسجيل مراجعة أو حفظ", "اختَر المجلد اللي حفظت أو راجعت فيه", Color(ColMemDef)) { st.go(Scr.Grid) }
         Spacer(Modifier.height(10.dp))
         if (Features.VOLUMES) BigChoiceCard(Icons.Default.LibraryBooks, "تصفح المجلدات", "افتح المجلد واقرأ صفحاته", tint(Color(0xFF00695C))) { st.go(Scr.Library) }
@@ -604,8 +610,13 @@ fun BigChoiceCard(icon: androidx.compose.ui.graphics.vector.ImageVector, title: 
 fun HomeScreen(st: AppState, data: Map<Long, PageRec>, today: Long, onMenu: () -> Unit) {
     val pal = LocalPal.current
     var green = 0; var red = 0; var grey = 0
-    Seed.volumes.forEach { v -> val (g, o, n) = volStats(v, data, today); green += g; red += o; grey += n }
-    val total = Seed.totalPages
+    val ctx = LocalContext.current
+    val shelf = remember(st.tick) { Books.shelf(ctx) }
+    shelf.forEach { sh -> for (pg in 1..sh.pages) {
+        val r = data[pkey(sh.id, pg)]
+        when { r == null -> grey++; r.overdue(today) -> red++; else -> green++ }
+    } }
+    val total = shelf.sumOf { it.pages }
     val lastAct = data.values.maxOfOrNull { maxOf(it.memAt, it.lastRev) }
     val nextDue = data.values.filter { !it.finished }.minOfOrNull { it.nextRev() }
     AppBar("رفيق حفظ السُّنَّة", onMenu = onMenu, greenTitle = true, kufiTitle = true)
@@ -615,7 +626,7 @@ fun HomeScreen(st: AppState, data: Map<Long, PageRec>, today: Long, onMenu: () -
             Row(Modifier.padding(horizontal = 16.dp, vertical = 15.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("تسجيل حفظ أو مراجعة", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                    Text("سجّل ما حفظته أو راجعته، أو تصفّح المجلدات والروابط", fontSize = 12.sp, color = LocalPal.current.let { mixc(it.card, it.mem, 0.12f) }, modifier = Modifier.padding(top = 2.dp))
+                    Text("أضف ملفك وسمّيه، وسجّل حفظك ومراجعتك", fontSize = 12.sp, color = LocalPal.current.let { mixc(it.card, it.mem, 0.12f) }, modifier = Modifier.padding(top = 2.dp))
                 }
                 Spacer(Modifier.width(8.dp))
                 Icon(Icons.Default.ArrowBack, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
@@ -764,6 +775,7 @@ data class PgRow(val vol: Int, val page: Int, val rec: PageRec?)
 @Composable
 fun StateListScreen(st: AppState, data: Map<Long, PageRec>, today: Long, mode: Int, onBack: () -> Unit) {
     val pal = LocalPal.current
+    val ctx = LocalContext.current
     val title = when (mode) { 0 -> "المحفوظ"; 1 -> "يحتاج مراجعة"; else -> "غير محفوظ" }
     val rows: List<PgRow> = when (mode) {
         0 -> data.entries.filter { it.value.memAt > 0 }
@@ -774,7 +786,7 @@ fun StateListScreen(st: AppState, data: Map<Long, PageRec>, today: Long, mode: I
             .sortedBy { it.rec!!.nextRev() }
         else -> {
             val out = ArrayList<PgRow>()
-            Seed.volumes.forEach { v -> for (p in 1..v.pages) if (data[pkey(v.num, p)] == null) out.add(PgRow(v.num, p, null)) }
+            Books.shelf(ctx).forEach { v -> for (p in 1..v.pages) if (data[pkey(v.id, p)] == null) out.add(PgRow(v.id, p, null)) }
             out
         }
     }
@@ -788,9 +800,9 @@ fun StateListScreen(st: AppState, data: Map<Long, PageRec>, today: Long, mode: I
             items(count = rows.size) { i ->
                 val r = rows[i]
                 Surface(color = CardBg, modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp), shape = RoundedCornerShape(8.dp)) {
-                    Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp).clickable { st.vol = r.vol; st.go(Scr.Volume) },
+                    Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp).clickable { st.vol = r.vol; st.go(if (Books.isBookId(r.vol)) Scr.BookPages else Scr.Volume) },
                         verticalAlignment = Alignment.CenterVertically) {
-                        Text("المجلد " + num(r.vol) + " · صفحة " + num(r.page), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = TextDark)
+                        Text(Books.nameOf(ctx, r.vol) + " · صفحة " + num(r.page), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = TextDark)
                         Spacer(Modifier.weight(1f))
                         Text(
                             when {
@@ -1073,6 +1085,7 @@ fun VolumeScreen(st: AppState, data: Map<Long, PageRec>, today: Long, volNum: In
 @Composable
 fun ScheduleScreen(st: AppState, data: Map<Long, PageRec>, today: Long, onBack: () -> Unit) {
     val pal = LocalPal.current
+    val ctx = LocalContext.current
     // ٠ اليوم · ١ بكرة · ٢ هذا الأسبوع · ٣ الكل — نفس تبويبات نسخة الويب
     var tab by remember { mutableStateOf(0) }
     val tomorrow = dayStart(today + 86400000L)
@@ -1128,10 +1141,10 @@ fun ScheduleScreen(st: AppState, data: Map<Long, PageRec>, today: Long, onBack: 
                     item(key = "d" + day + "v" + vol) {
                         Surface(color = CardBg, modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 5.dp), shape = RoundedCornerShape(8.dp)) {
                             Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text("الجزء " + num(vol) + " : الصفحات " + pages.joinToString(", ") { num(it) },
+                                Text(Books.nameOf(ctx, vol) + " : الصفحات " + pages.joinToString(", ") { num(it) },
                                     fontSize = 13.sp, color = pal.miss, maxLines = 3, modifier = Modifier.weight(1f))
                                 Spacer(Modifier.width(8.dp))
-                                Button(onClick = { st.preSel = pages.toSet(); st.vol = vol; st.go(Scr.Volume) },
+                                Button(onClick = { st.preSel = pages.toSet(); st.vol = vol; st.go(if (Books.isBookId(vol)) Scr.BookPages else Scr.Volume) },
                                     colors = ButtonDefaults.buttonColors(containerColor = pal.miss),
                                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)) { Text("مراجعة", fontSize = 13.sp) }
                             }
@@ -1153,7 +1166,7 @@ fun EstimatorScreen(st: AppState, data: Map<Long, PageRec>, today: Long, onBack:
     var unitIdx by remember { mutableStateOf(0) }   // 0 يوم · 1 أسبوع · 2 شهر
     var includeMem by remember { mutableStateOf(false) }
     val unit = listOf("يوم", "أسبوع", "شهر")[unitIdx]
-    val total = Seed.totalPages
+    val total = Books.totalPages(LocalContext.current)
     val memorized = data.size
     val remaining = if (includeMem) total else (total - memorized).coerceAtLeast(0)
     val perWeek = if (unitIdx == 1) perDay * 7 else if (unitIdx == 2) perDay * 30 else perDay
@@ -1462,6 +1475,12 @@ fun SettingsScreenBody(st: AppState, onBack: () -> Unit) {
         SectionHeader("إعدادات")
         SettingRow("نمط التسجيل", st.store.mode, onClick = { modeDlg = true }, icon = Icons.Default.Edit, iconTint = tint(Color(0xFF00695C)))
         SettingRow("مدة المراجعة", ivLabel(st.store.defaultInterval), onClick = { ivDlg = true }, icon = Icons.Default.DateRange, iconTint = tint(Color(0xFF1565C0)))
+        SettingRow("سطور صفحة الوورد", num(Books.linesPerPage(ctx)) + " سطر", onClick = {
+            val presets = listOf(15, 20, 25, 30, 35, 40, 50)
+            val i = presets.indexOf(Books.linesPerPage(ctx))
+            Books.setLinesPerPage(ctx, presets[(i + 1) % presets.size])
+            st.bump()
+        }, icon = Icons.Default.Notes, iconTint = tint(Color(0xFF5D4037)))
         SettingRow("قبل الميعاد بيوم", icon = Icons.Default.Update, iconTint = tint(Color(0xFF6D4C41)), trailing = {
             Checkbox(checked = st.store.remBefore, onCheckedChange = { st.store.remBefore = it; st.bump() })
         })
