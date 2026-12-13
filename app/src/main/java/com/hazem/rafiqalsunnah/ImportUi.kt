@@ -1,0 +1,211 @@
+package com.hazem.rafiqalsunnah
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+/** اسم الملف زي ما بيتعرض في منتقي الملفات. */
+private fun displayName(ctx: Context, uri: Uri): String? = try {
+    ctx.contentResolver.query(uri, null, null, null, null)?.use { c ->
+        val i = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+        if (i >= 0 && c.moveToFirst()) c.getString(i) else null
+    }
+} catch (e: Exception) {
+    null
+}
+
+/**
+ * شاشة تحميل الملفات: استيراد ملف وورد موقّع لمجلد واحد، أو ملفات PDF للسكان الأصلي.
+ * رقم مجلد الـPDF بيتقرا من اسم الملف: vol-03.pdf.
+ */
+@Composable
+fun ImportDialog(st: AppState, onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    val pal = LocalPal.current
+    var msg by remember { mutableStateOf("") }
+    var tick by remember { mutableStateOf(0) }
+    var openVol by remember { mutableStateOf(0) }
+
+    val wordPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) {
+            when (val r = RafiqImport.check(ctx, uri)) {
+                is ImportResult.Ok -> {
+                    msg = if (VolStore.saveWord(ctx, r.file))
+                        "تم استيراد المجلد " + r.file.vol + " — " + r.file.count + " حديثًا · " +
+                            Seed.volume(r.file.vol).pages + " صفحة"
+                    else "مش عارف أحفظ الملف على الجهاز"
+                    tick++
+                }
+                is ImportResult.Bad -> msg = r.why
+            }
+        }
+    }
+
+    // 1.4.30: رفع ملف PDF لكل مجلد على حدة. المجلد بيتحدد بالخانة اللي اترفع فيها،
+    // واسم الملف اللي جاي من بره مالوش أي دور.
+    var pendingVol by remember { mutableStateOf(0) }
+    val pdfPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        val vol = pendingVol
+        pendingVol = 0
+        if (uri != null && vol in 1..12) {
+            val nm = displayName(ctx, uri)
+            msg = if (VolStore.savePdf(ctx, vol, uri))
+                "اتحفظ ملف PDF للمجلد " + num(vol) + (if (nm.isNullOrBlank()) "" else " · " + nm)
+            else "مش عارف أحفظ الملف للمجلد " + num(vol)
+            tick++
+        }
+    }
+
+    val vols = remember(tick) { VolStore.importedVols(ctx) }
+
+    AlertDialog(
+        onDismissRequest = onClose,
+        containerColor = pal.card, titleContentColor = pal.text, textContentColor = pal.text,
+        title = { Text("تحميل الملفات", fontFamily = LocalKufi.current) },
+        text = {
+            Column(Modifier.heightIn(max = 430.dp).verticalScroll(rememberScrollState())) {
+                Text("استورد ملفات المجلدات الموقّعة. أي ملف متعدَّل أو من غير توقيع رفيق بيترفض كله. " +
+                    "وكل صفحة لازم يكون آخرها سطر علامة [[صفحة رقم]]، وعدد الصفحات لازم يطابق المجلد.",
+                    fontSize = 14.sp, fontFamily = LocalKufi.current, color = SubText)
+                Spacer(Modifier.height(14.dp))
+                Button(onClick = {
+                    wordPicker.launch(arrayOf(
+                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                        "application/octet-stream"))
+                }, modifier = Modifier.fillMaxWidth()) {
+                    Text("استيراد ملف وورد", fontFamily = LocalKufi.current)
+                }
+                Spacer(Modifier.height(16.dp))
+                Text("ملفات PDF — كل مجلد على حدة", fontSize = 16.sp, fontFamily = LocalKufi.current,
+                    fontWeight = FontWeight.Bold, color = pal.text)
+                Spacer(Modifier.height(4.dp))
+                Text("دوس «رفع» جانب المجلد اللي عايزه. اسم الملف مش مهم، المجلد بيتحدد بالخانة.",
+                    fontSize = 12.sp, fontFamily = LocalKufi.current, color = SubText)
+                Spacer(Modifier.height(6.dp))
+                for (v in 1..12) {
+                    val has = VolStore.hasPdf(ctx, v)
+                    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("المجلد " + num(v), fontSize = 15.sp, fontFamily = LocalKufi.current,
+                            color = pal.text, modifier = Modifier.weight(1f))
+                        Text(if (has) "مرفوع ✓" else "لسه —", fontSize = 13.sp, fontFamily = LocalKufi.current,
+                            color = if (has) pal.mem else SubText, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(0.dp))
+                        OutlinedButton(onClick = { pendingVol = v; pdfPicker.launch(arrayOf("application/pdf")) },
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
+                            Text(if (has) "استبدال" else "رفع", fontSize = 13.sp, fontFamily = LocalKufi.current)
+                        }
+                    }
+                }
+                if (msg.isNotBlank()) {
+                    Spacer(Modifier.height(12.dp))
+                    Text(msg, fontSize = 15.sp, fontFamily = LocalKufi.current,
+                        fontWeight = FontWeight.Bold, color = pal.text)
+                }
+                Spacer(Modifier.height(14.dp))
+                Text("المجلدات على الجهاز", fontSize = 16.sp, fontFamily = LocalKufi.current, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(6.dp))
+                if (vols.isEmpty()) {
+                    Text("مافيش مجلدات لسه.", fontSize = 14.sp, fontFamily = LocalKufi.current, color = SubText)
+                } else {
+                    for (v in vols) {
+                        Row(Modifier.fillMaxWidth()
+                            .clickable(enabled = VolStore.hasWord(ctx, v)) { openVol = v }
+                            .padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("المجلد " + v + " · وورد " + (if (VolStore.hasWord(ctx, v)) "✓" else "—") +
+                                " · PDF " + (if (VolStore.hasPdf(ctx, v)) "✓" else "—"),
+                                fontSize = 15.sp, fontFamily = LocalKufi.current, color = pal.text,
+                                modifier = Modifier.weight(1f))
+                            if (VolStore.hasWord(ctx, v))
+                                Text("عرض", fontSize = 14.sp, fontFamily = LocalKufi.current,
+                                    fontWeight = FontWeight.Bold, color = pal.mem)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onClose) { Text("إغلاق") } })
+
+    if (openVol > 0) WordViewDialog(openVol) { openVol = 0 }
+}
+
+/** بيانات الدعم اللي بتظهر في شاشة الترحيب. لازم تتعبأ قبل البناء وإلا الشاشة مش هتظهر. */
+object SupportContacts {
+    const val WHATSAPP = ""
+    const val EMAIL = ""
+}
+
+private fun openLink(ctx: Context, url: String) {
+    try {
+        ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+    } catch (e: Exception) {
+        // مفيش تطبيق يفتح اللينك
+    }
+}
+
+/** شاشة أول استخدام: رسالة دعم وزرارين، واتساب وميل. بتظهر مرة واحدة بس. */
+@Composable
+fun WelcomeDialog() {
+    val ctx = LocalContext.current
+    val pal = LocalPal.current
+    val sp = remember { ctx.getSharedPreferences("rafiq_app", Context.MODE_PRIVATE) }
+    var show by remember { mutableStateOf(!sp.getBoolean("welcome_seen", false)) }
+    if (!show || SupportContacts.WHATSAPP.isBlank() || SupportContacts.EMAIL.isBlank()) return
+    fun close() {
+        sp.edit().putBoolean("welcome_seen", true).apply()
+        show = false
+    }
+    AlertDialog(
+        onDismissRequest = { close() },
+        containerColor = pal.card, titleContentColor = pal.text, textContentColor = pal.text,
+        title = { Text("أهلًا بيك في رفيق حفظ السُّنَّة", fontFamily = LocalKufi.current) },
+        text = {
+            Column {
+                Text("لو احتجت مساعدة في تنزيل ملفات المجلدات أو استيرادها، كلّمنا على واتساب أو ابعتلنا ميل.",
+                    fontSize = 16.sp, fontFamily = LocalKufi.current, color = pal.text)
+                Spacer(Modifier.height(10.dp))
+                Text("الاستيراد من «الإعدادات ← تحميل الملفات».",
+                    fontSize = 14.sp, fontFamily = LocalKufi.current, color = SubText)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { openLink(ctx, "https://wa.me/" + SupportContacts.WHATSAPP) }) {
+                Text("واتساب", fontFamily = LocalKufi.current, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = {
+                val i = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:" + SupportContacts.EMAIL))
+                try { ctx.startActivity(i) } catch (e: Exception) { }
+            }) { Text("ميل", fontFamily = LocalKufi.current) }
+            TextButton(onClick = { close() }) { Text("إغلاق", fontFamily = LocalKufi.current) }
+        })
+}
