@@ -56,7 +56,7 @@ object Backup {
     fun hex(c: Int): String = String.format("#%06X", 0xFFFFFF and c)
 
     // ---------- تصدير ----------
-    fun buildJson(store: Store): String {
+    fun buildJson(ctx: Context, store: Store): String {
         val state = JSONObject()
 
         val pages = JSONObject()
@@ -77,6 +77,10 @@ object Backup {
             val p = store.lastPage(v.num)
             if (p > 0) { val pp = printedPage(v.num, p); if (pp > 0) reading.put(v.num.toString(), pp) }
         }
+        for (b in Books.list(ctx)) {
+            val p = store.lastPage(b.id)
+            if (p > 0) reading.put(b.id.toString(), p)
+        }
         state.put("reading", reading)
 
         state.put("quiz", JSONObject().put("answered", 0).put("last", 0))
@@ -90,6 +94,10 @@ object Backup {
         for (v in Seed.volumes) {
             val l = store.bookmarks(v.num)
             if (l.isNotEmpty()) bm.put(v.num.toString(), JSONArray(l))
+        }
+        for (b in Books.list(ctx)) {
+            val l = store.bookmarks(b.id)
+            if (l.isNotEmpty()) bm.put(b.id.toString(), JSONArray(l))
         }
         val settings = JSONObject()
             .put("interval", store.defaultInterval)
@@ -138,7 +146,7 @@ object Backup {
     }
 
     fun save(ctx: Context, store: Store): String? {
-        val json = buildJson(store)
+        val json = buildJson(ctx, store)
         val name = PREFIX + nameFmt().format(Date()) + ".json"
         val t = store.backupTree
         if (!t.isNullOrBlank()) {
@@ -293,7 +301,7 @@ object Backup {
             while (ks.hasNext()) {
                 val vk = ks.next()
                 val vn = vk.toIntOrNull() ?: continue
-                store.setLast(vn, readerIndex(vn, rd.optInt(vk, 1)))
+                store.setLast(vn, if (Books.isBookId(vn)) rd.optInt(vk, 1) else readerIndex(vn, rd.optInt(vk, 1)))
             }
         }
         return count

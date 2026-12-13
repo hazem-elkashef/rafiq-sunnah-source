@@ -72,6 +72,19 @@ object Updater {
         }.getOrNull()
     }
 
+    /** رمز آخر إصدار منشور، أو null لو مفيش اتصال. بيستخدمه زر «التحقق من التحديثات» اليدوي. */
+    suspend fun latestCode(ctx: Context): Long? = withContext(Dispatchers.IO) {
+        runCatching {
+            val c = open(UPDATE_JSON_URL)
+            val txt = c.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
+            c.disconnect()
+            val j = JSONObject(txt)
+            val apk = j.getString("apkUrl")
+            if (!apk.startsWith("https://")) return@runCatching null
+            j.getLong("latestVersionCode")
+        }.getOrNull()
+    }
+
     suspend fun download(ctx: Context, info: UpdateInfo, onProgress: (Float) -> Unit): File? = withContext(Dispatchers.IO) {
         runCatching {
             val dir = File(ctx.cacheDir, "updates").apply { mkdirs() }

@@ -794,10 +794,10 @@ fun RawiHadithScreen(st: AppState, onBack: () -> Unit) {
                 textAlign = TextAlign.Justify, modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(8.dp))
-            Text("النص الكامل في المجلد " + num(h.v) + " ص " + num(h.p), fontSize = 12.sp, color = SubText)
+            if (Features.VOLUMES) Text("النص الكامل في المجلد " + num(h.v) + " ص " + num(h.p), fontSize = 12.sp, color = SubText)
         }
         Spacer(Modifier.height(14.dp))
-        Button(
+        if (Features.VOLUMES) Button(
             onClick = {
                 st.vol = h.v
                 st.jumpPage = readerIndex(h.v, h.p)

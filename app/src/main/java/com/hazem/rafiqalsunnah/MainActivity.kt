@@ -512,7 +512,7 @@ fun Root() {
                                 DrawerItem(Icons.Default.Home, "الرئيسية", tint(Color(0xFF455A64))) { st.goRoot(Scr.Track); scope.launch { drawerState.close() } }
                                 if (Features.VOLUMES) DrawerItem(Icons.Default.LibraryBooks, "تصفح وقراءة المجلدات", tint(Color(0xFF00695C))) { st.goRoot(Scr.Library); scope.launch { drawerState.close() } }
                                 if (Features.LINKS) DrawerItem(Icons.Default.Send, "روابط مهمة (الصوتيات والشروح)", tint(Color(0xFF229ED9))) { st.goRoot(Scr.Links); scope.launch { drawerState.close() } }
-                                DrawerItem(Icons.Default.Check, "تسجيل الحفظ أو المراجعة", Color(ColMemDef)) { st.goRoot(Scr.Grid); scope.launch { drawerState.close() } }
+                                DrawerItem(Icons.Default.Check, "تسجيل الحفظ أو المراجعة", Color(ColMemDef)) { st.goRoot(Scr.Mid); scope.launch { drawerState.close() } }
                                 DrawerItem(Icons.Default.Folder, "كتبي", Color(ColMemDef)) { st.goRoot(Scr.Books); scope.launch { drawerState.close() } }
                                 DrawerItem(Icons.Default.DateRange, "جدول المراجعة", SubText) { st.goRoot(Scr.Schedule); scope.launch { drawerState.close() } }
                                 DrawerItem(Icons.Default.Folder, "الملفات", tint(Color(0xFF00695C))) { st.goRoot(Scr.Files); scope.launch { drawerState.close() } }
@@ -610,27 +610,37 @@ fun BigChoiceCard(icon: androidx.compose.ui.graphics.vector.ImageVector, title: 
 // ---------- home ----------
 @Composable
 fun HomeScreen(st: AppState, data: Map<Long, PageRec>, today: Long, onMenu: () -> Unit) {
+    val pal = LocalPal.current
     val ctx = LocalContext.current
     val books = remember(st.tick) { Books.list(ctx) }
+    // نفس لوحة الرئيسية القديمة، بس كل الأرقام من مجلدات المستخدم هو
+    var green = 0; var red = 0; var grey = 0
+    books.forEach { b ->
+        for (p in 1..b.pages) {
+            val r = data[pkey(b.id, p)]
+            when {
+                r == null -> grey++
+                r.overdue(today) -> red++
+                else -> green++
+            }
+        }
+    }
+    val total = books.sumOf { it.pages }
+    val mine = data.entries.filter { Books.isBookId((it.key / 100000L).toInt()) }
+    val lastAct = mine.maxOfOrNull { maxOf(it.value.memAt, it.value.lastRev) }
+    val nextDue = mine.filter { !it.value.finished }.minOfOrNull { it.value.nextRev() }
     AppBar("رفيق حفظ السُّنَّة", onMenu = onMenu, greenTitle = true, kufiTitle = true)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Surface(color = Color(ColMemDef), modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp).clickable { st.go(Scr.Books) },
+        Surface(color = Color(ColMemDef), modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp).clickable { st.go(Scr.Mid) },
             shape = RoundedCornerShape(10.dp), shadowElevation = 2.dp) {
             Row(Modifier.padding(horizontal = 16.dp, vertical = 15.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("تسجيل حفظ أو مراجعة", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                    Text("سجّل ما حفظته أو راجعته في مجلداتك", fontSize = 12.sp, color = LocalPal.current.let { mixc(it.card, it.mem, 0.12f) }, modifier = Modifier.padding(top = 2.dp))
+                    Text("سجّل ما حفظته أو راجعته في مجلداتك", fontSize = 12.sp, color = mixc(pal.card, pal.mem, 0.12f), modifier = Modifier.padding(top = 2.dp))
                 }
                 Spacer(Modifier.width(8.dp))
                 Icon(Icons.Default.ArrowBack, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
             }
-        }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            LegendDot(LocalPal.current.mem, "محفوظ")
-            Spacer(Modifier.width(14.dp))
-            LegendDot(LocalPal.current.miss, "مستحق للمراجعة")
-            Spacer(Modifier.width(14.dp))
-            LegendDot(tint(Color(0xFF1565C0)), "لم يُسجَّل")
         }
         if (books.isEmpty()) {
             Surface(color = CardBg, modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp), shape = RoundedCornerShape(10.dp), shadowElevation = 1.dp) {
@@ -664,10 +674,10 @@ fun HomeScreen(st: AppState, data: Map<Long, PageRec>, today: Long, onMenu: () -
                             Text(b.name + " · " + num(b.pages) + " صفحة", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = TextDark, maxLines = 2)
                             Spacer(Modifier.height(8.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(num(g), color = LocalPal.current.mem, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                                Text(num(g), color = pal.mem, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                                 Spacer(Modifier.width(10.dp))
-                                Text(num(r), color = LocalPal.current.miss, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                                if (bl > 0) { Spacer(Modifier.width(10.dp)); Text(num(bl), color = tint(Color(0xFF1565C0)), fontSize = 18.sp, fontWeight = FontWeight.Bold) }
+                                Text(num(r), color = pal.miss, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                                if (bl > 0) { Spacer(Modifier.width(10.dp)); Text(num(bl), color = pal.none, fontSize = 18.sp, fontWeight = FontWeight.Bold) }
                             }
                         }
                     }
@@ -683,20 +693,84 @@ fun HomeScreen(st: AppState, data: Map<Long, PageRec>, today: Long, onMenu: () -
                     }
                 }
             }
-        }
-        val all = data.entries.filter { Books.isBookId((it.key / 100000L).toInt()) }
-        val nextDue = all.filter { !it.value.finished }.minOfOrNull { it.value.nextRev() }
-        Surface(color = CardBg, modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp).clickable { st.go(Scr.Schedule) },
-            shape = RoundedCornerShape(10.dp), shadowElevation = 1.dp) {
-            Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.DateRange, contentDescription = null, tint = tint(Color(0xFF1565C0)), modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(if (nextDue == null) "جدول المراجعة — مفيش مراجعات مسجّلة" else "أقرب مراجعة: " + fmtDate(nextDue),
-                    fontSize = 13.sp, color = TextDark, modifier = Modifier.weight(1f))
-                Icon(Icons.Default.ArrowBack, contentDescription = null, tint = SubText, modifier = Modifier.size(16.dp))
+            Surface(color = CardBg, modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), shape = RoundedCornerShape(8.dp), shadowElevation = 1.dp) {
+                Column(Modifier.padding(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f).padding(end = 6.dp), horizontalAlignment = Alignment.Start) {
+                            LegendRow(pal.mem, "محفوظ", green, TextDark) { st.listMode = 0; st.go(Scr.List) }
+                            LegendRow(pal.miss, "يحتاج مراجعة", red, TextDark) { st.listMode = 1; st.go(Scr.List) }
+                            LegendRow(pal.none, "غير محفوظ", grey, TextDark, countColor = TextDark) { st.listMode = 2; st.go(Scr.List) }
+                        }
+                        Box(Modifier.weight(1.7f).height(136.dp), contentAlignment = Alignment.Center) {
+                            Donut(green, red, grey, pal, total, dia = 136, stroke = 22)
+                        }
+                    }
+                }
             }
         }
-        Spacer(Modifier.height(12.dp))
+        RawiScoreCard(st)
+        if (books.isNotEmpty()) {
+            run {
+                val lastMem = mine.maxOfOrNull { it.value.memAt } ?: 0L
+                val lastRev = mine.maxOfOrNull { it.value.lastRev } ?: 0L
+                val revIsLast = lastRev > lastMem
+                val actTint = if (revIsLast) pal.miss else pal.mem
+                val actText = if (revIsLast) pal.miss else tint(Color(0xFF1B5E20))
+                val actLabel = when {
+                    lastAct == null -> "لم يتم التسجيل بعد"
+                    revIsLast && dayStart(lastAct) == today -> "تم آخر مراجعة اليوم"
+                    revIsLast -> "آخر مراجعة: " + fmtDate(lastAct)
+                    dayStart(lastAct) == today -> "تم آخر حفظ اليوم"
+                    else -> "آخر حفظ: " + fmtDate(lastAct)
+                }
+                Surface(color = mixc(pal.card, if (revIsLast) pal.miss else pal.mem, 0.12f), modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), shape = RoundedCornerShape(8.dp)) {
+                    Row(Modifier.padding(horizontal = 12.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.CheckCircle, contentDescription = null, tint = actTint, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(actLabel, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = actText)
+                    }
+                }
+            }
+            run {
+                val rows = mine.map { e -> Triple((e.key / 100000L).toInt(), (e.key % 100000L).toInt(), e.value) }
+                    .filter { it.third.overdue(today) }.sortedBy { it.third.nextRev() }
+                val late = rows.count { dayStart(it.third.nextRev()) < today }
+                Surface(color = CardBg, modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp).clickable { st.go(Scr.Schedule) },
+                    shape = RoundedCornerShape(8.dp), shadowElevation = 1.dp) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text("مراجعات اليوم: " + (if (rows.isEmpty()) "لا يوجد" else num(rows.size)) + (if (late > 0) " (منها " + num(late) + " متأخرة)" else ""),
+                            fontSize = 15.sp, fontWeight = FontWeight.Bold, color = pal.miss)
+                        rows.take(3).forEach { (vol, pg, r) ->
+                            val isLate = dayStart(r.nextRev()) < today
+                            Text((if (isLate) "⚠ " else "") + Books.nameOf(ctx, vol) + " · صفحة " + num(pg) + " · " + fmtDate(r.nextRev()),
+                                fontSize = 13.sp, color = pal.miss, modifier = Modifier.padding(top = 4.dp))
+                        }
+                    }
+                }
+            }
+            run {
+                val dueEntries = if (nextDue == null) emptyList() else mine.filter { it.value.nextRev() == nextDue }
+                Surface(color = CardBg, modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), shape = RoundedCornerShape(8.dp), shadowElevation = 1.dp) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text("المراجعة القادمة: " + (nextDue?.let { fmtDate(it) } ?: "لا توجد مراجعات مجدولة"),
+                            fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                            color = if (nextDue == null) TextDark else pal.miss)
+                        dueEntries.groupBy { (it.key / 100000L).toInt() }.forEach { (vol, list) ->
+                            val pages = list.map { (it.key % 100000L).toInt() }.sorted()
+                            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(Books.nameOf(ctx, vol) + " : الصفحات " + pages.joinToString(", ") { num(it) },
+                                    fontSize = 13.sp, color = pal.miss, maxLines = 3, modifier = Modifier.weight(1f))
+                                Spacer(Modifier.width(8.dp))
+                                Button(onClick = { st.preSel = pages.toSet(); st.vol = vol; st.go(Scr.BookPages) },
+                                    colors = ButtonDefaults.buttonColors(containerColor = pal.miss),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)) { Text("مراجعة", fontSize = 13.sp) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(16.dp))
     }
 }
 
@@ -804,7 +878,16 @@ fun StateListScreen(st: AppState, data: Map<Long, PageRec>, today: Long, mode: I
                             color = if (r.rec == null) SubText else pal.miss
                         )
                         Spacer(Modifier.width(8.dp))
-                        Button(onClick = { st.vol = r.vol; st.jumpPage = readerIndex(r.vol, r.page); st.go(Scr.Reader) },
+                        Button(onClick = {
+                                st.vol = r.vol
+                                if (Books.isBookId(r.vol)) {
+                                    st.jumpPage = r.page
+                                    st.go(if (Books.fileFor(ctx, r.vol) != null) Scr.BookViewer else Scr.BookPages)
+                                } else {
+                                    st.jumpPage = readerIndex(r.vol, r.page)
+                                    st.go(Scr.Reader)
+                                }
+                            },
                             colors = ButtonDefaults.buttonColors(containerColor = pal.mem),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp)) { Text("انتقال", fontSize = 12.sp) }
                     }
@@ -1173,6 +1256,17 @@ fun EstimatorScreen(st: AppState, data: Map<Long, PageRec>, today: Long, onBack:
     var includeMem by remember { mutableStateOf(false) }
     val unit = listOf("يوم", "أسبوع", "شهر")[unitIdx]
     val total = Books.totalPages(LocalContext.current)
+    if (total == 0) {
+        AppBar("تقدير تاريخ الختم", onBack = onBack)
+        Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("أضف مجلدًا أولًا", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = TextDark)
+                Spacer(Modifier.height(6.dp))
+                Text("تقدير تاريخ الختم بيحتاج مجلداتك وصفحاتها.", fontSize = 13.sp, color = SubText, textAlign = TextAlign.Center)
+            }
+        }
+        return
+    }
     val memorized = data.size
     val remaining = if (includeMem) total else (total - memorized).coerceAtLeast(0)
     val perWeek = if (unitIdx == 1) perDay * 7 else if (unitIdx == 2) perDay * 30 else perDay
@@ -1537,6 +1631,30 @@ fun SettingsScreenBody(st: AppState, onBack: () -> Unit) {
 
         SectionHeader("حول التطبيق")
         SettingRow("إصدار التطبيق", "${BuildConfig.VERSION_NAME} (${num(BuildConfig.VERSION_CODE)})", icon = Icons.Default.Info, iconTint = tint(Color(0xFF5D4037)))
+        if (BuildConfig.SELF_UPDATE) {
+            var checkMsg by remember { mutableStateOf<String?>(null) }
+            var checking by remember { mutableStateOf(false) }
+            var showUpd by remember { mutableStateOf(false) }
+            val uscope = rememberCoroutineScope()
+            SettingRow("التحقق من التحديثات", if (checking) "بيتحقق…" else "اضغط للتحقق", onClick = {
+                if (!checking) {
+                    checking = true; checkMsg = null
+                    uscope.launch {
+                        val latest = Updater.latestCode(ctx)
+                        checking = false
+                        checkMsg = when {
+                            latest == null -> "مش قادر أوصل لسيرفر التحديثات — اتأكد من الاتصال وجرّب تاني."
+                            latest > Updater.currentCode(ctx) -> "فيه إصدار جديد — هيفتحلك نافذة التحديث"
+                            else -> "أنت على أحدث إصدار"
+                        }
+                        if (latest != null && latest > Updater.currentCode(ctx)) showUpd = true
+                    }
+                }
+            }, icon = Icons.Default.Update, iconTint = tint(Color(0xFF2E7D32)))
+            val cm = checkMsg
+            if (cm != null) Text(cm, fontSize = 12.sp, color = SubText, modifier = Modifier.padding(horizontal = 18.dp, vertical = 2.dp))
+            if (showUpd) UpdateChecker()
+        }
         Spacer(Modifier.height(20.dp))
     }
     if (themeDlg) {

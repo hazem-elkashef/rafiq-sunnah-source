@@ -14,6 +14,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,17 +28,25 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
@@ -46,6 +55,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -56,11 +66,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
@@ -197,13 +209,29 @@ private fun AddBookDialog(st: AppState, onClose: () -> Unit) {
     )
 }
 
-/** صفحة صفحات المجلد: تحديد صفحات وتسجيل حفظ أو مراجعة، وفتح الصفحة لو فيه ملف. */
+/** تسجيل الحفظ والمراجعة على مجلد المستخدم: نفس شاشة مجلدات الشيخ بالظبط —
+ *  كل صفحة وتاريخها: المحفوظ بالأخضر بتاريخ تسجيله، والمستحق للمراجعة بالأحمر بتاريخها،
+ *  ونفس اختيار دورية المراجعة ونفس أزرار الحفظ والمراجعة والإزالة. */
 @Composable
 fun BookPagesScreen(st: AppState, data: Map<Long, PageRec>, today: Long, bookId: Int, onBack: () -> Unit) {
     val ctx = LocalContext.current
     val pal = LocalPal.current
     val book = remember(bookId, st.tick) { Books.list(ctx).firstOrNull { it.id == bookId } }
-    var selected by remember(bookId) { mutableStateOf<Set<Int>>(emptySet()) }
+    val pages = book?.pages ?: 0
+    var selected by remember(bookId) { mutableStateOf(st.preSel.filter { it in 1..pages }.toSet()) }
+    var fromDue by remember(bookId) { mutableStateOf(st.preSel.isNotEmpty()) }
+    LaunchedEffect(bookId) { st.preSel = emptySet() }
+    var menu by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+    var dragAnchor by remember(bookId) { mutableStateOf<Int?>(null) }
+    var lastDragEnd by remember(bookId) { mutableStateOf(0L) }
+    var selIv by remember(bookId) { mutableStateOf<Int?>(null) }
+    var ivDlg by remember(bookId) { mutableStateOf(false) }
+    fun pageAt(y: Float): Int? {
+        val info = listState.layoutInfo.visibleItemsInfo.firstOrNull { y >= it.offset && y < it.offset + it.size } ?: return null
+        val k = info.key as? String ?: return null
+        return if (k.startsWith("p")) k.drop(1).toIntOrNull() else null
+    }
     if (book == null) {
         AppBar("مجلد", onBack = onBack)
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("المجلد مش موجود", color = SubText) }
@@ -213,61 +241,130 @@ fun BookPagesScreen(st: AppState, data: Map<Long, PageRec>, today: Long, bookId:
     Column(Modifier.fillMaxSize()) {
         Surface(color = CardBg, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp)) {
-                Text(num(book.pages) + " صفحة · " + Books.kindLabel(book.kind), fontSize = 12.sp, color = SubText)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    if (selected.isEmpty()) "اضغط على رقم الصفحة لتحديدها"
-                    else "محدَّد: " + num(selected.size) + " صفحة",
-                    fontSize = 13.sp, color = if (selected.isEmpty()) SubText else tint(Color(0xFF1565C0))
-                )
-            }
-        }
-        LazyColumn(Modifier.weight(1f)) {
-            val per = 6
-            val rows = (1..book.pages).chunked(per).toList()
-            items(count = rows.size) { ri ->
-                Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    rows[ri].forEach { pg ->
-                        val r = data[pkey(bookId, pg)]
-                        val isSel = selected.contains(pg)
-                        val bg = when {
-                            isSel -> tint(Color(0xFF1565C0))
-                            r == null -> RowBg
-                            r.overdue(today) -> pal.miss
-                            else -> pal.mem
-                        }
-                        val fg = if (isSel || r != null) Color.White else TextDark
-                        Box(
-                            Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(8.dp)).background(bg)
-                                .border(1.dp, LineCol, RoundedCornerShape(8.dp))
-                                .clickable { selected = if (isSel) selected - pg else selected + pg },
-                            contentAlignment = Alignment.Center
-                        ) { Text(num(pg), color = fg, fontSize = 14.sp, fontWeight = FontWeight.Bold) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(num(book.pages) + " صفحة · " + Books.kindLabel(book.kind), fontSize = 13.sp, color = SubText,
+                        modifier = Modifier.weight(1f))
+                    if (book.hasFile) {
+                        TextButton(onClick = {
+                            st.vol = bookId
+                            st.jumpPage = (if (selected.size == 1) selected.first() else 1)
+                            st.go(Scr.BookViewer)
+                        }) { Text("اقرأ", fontSize = 13.sp, fontWeight = FontWeight.Bold) }
                     }
-                    repeat(per - rows[ri].size) { Spacer(Modifier.weight(1f)) }
+                    Box {
+                        IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, contentDescription = "خيارات", tint = TextDark) }
+                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            DropdownMenuItem(text = { Text("تحديد كل الصفحات") }, onClick = { selected = (1..book.pages).toSet(); menu = false })
+                            DropdownMenuItem(text = { Text("تحديد غير المحفوظ") }, onClick = {
+                                selected = (1..book.pages).filter { data[pkey(bookId, it)] == null }.toSet(); menu = false
+                            })
+                            DropdownMenuItem(text = { Text("إلغاء التحديد") }, onClick = { selected = emptySet(); menu = false })
+                        }
+                    }
                 }
+                if (fromDue && selected.isNotEmpty()) Text("الصفحات المستحقة محدَّدة — راجعها ثم اضغط «مراجعة» تحت",
+                    fontSize = 12.sp, color = pal.miss, modifier = Modifier.padding(bottom = 3.dp))
+                if (selected.isNotEmpty()) Text("محدَّد: ${num(selected.size)} صفحة", fontSize = 13.sp, color = tint(Color(0xFF1565C0)))
+                else Text("اضغط مطوّلًا على صفحة ثم اسحب لتحديد عدة صفحات", fontSize = 11.sp, color = SubText)
             }
-            item { Spacer(Modifier.height(10.dp)) }
         }
-        Surface(color = CardBg, modifier = Modifier.fillMaxWidth()) {
-            Row(Modifier.fillMaxWidth().padding(10.dp).navigationBarsPadding(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = { if (selected.isNotEmpty()) { memorize(st, bookId, selected.toList()); selected = emptySet() } },
-                    enabled = selected.isNotEmpty(), modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(containerColor = pal.mem)
-                ) { Text("تسجيل حفظ", fontSize = 13.sp) }
-                Button(
-                    onClick = { if (selected.isNotEmpty()) { reviewPages(st, bookId, selected.toList()); selected = emptySet() } },
-                    enabled = selected.isNotEmpty(), modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(containerColor = pal.miss)
-                ) { Text("مراجعة", fontSize = 13.sp) }
-                Button(
-                    onClick = { if (selected.size == 1) { st.jumpPage = selected.first(); st.go(Scr.BookViewer) } },
-                    enabled = selected.size == 1 && book.hasFile, modifier = Modifier.weight(1f)
-                ) { Text("اقرأ", fontSize = 13.sp) }
+        LazyColumn(Modifier.weight(1f).pointerInput(bookId) {
+            detectDragGesturesAfterLongPress(
+                onDragStart = { off ->
+                    val p = pageAt(off.y) ?: return@detectDragGesturesAfterLongPress
+                    dragAnchor = p
+                    selected = selected + p
+                },
+                onDrag = { change, _ ->
+                    change.consume()
+                    val a = dragAnchor ?: return@detectDragGesturesAfterLongPress
+                    val p = pageAt(change.position.y) ?: return@detectDragGesturesAfterLongPress
+                    selected = selected + (minOf(a, p)..maxOf(a, p)).toSet()
+                },
+                onDragEnd = { dragAnchor = null; lastDragEnd = System.currentTimeMillis() },
+                onDragCancel = { dragAnchor = null; lastDragEnd = System.currentTimeMillis() }
+            )
+        }, state = listState) {
+            items(count = book.pages, key = { idx -> "p" + (idx + 1) }) { idx ->
+                val p = idx + 1
+                val r = data[pkey(bookId, p)]
+                val isSel = selected.contains(p)
+                val selColor = tint(Color(0xFF1565C0))
+                Row(Modifier.fillMaxWidth().background(if (isSel) selColor.copy(alpha = 0.08f) else CardBg)
+                    .clickable {
+                        if (System.currentTimeMillis() - lastDragEnd > 300) selected = if (isSel) selected - p else selected + p
+                    }
+                    .padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                        when {
+                            isSel -> Box(Modifier.size(22.dp).clip(CircleShape).background(selColor), contentAlignment = Alignment.Center) {
+                                Icon(Icons.Default.Check, contentDescription = "محدَّد", tint = Color.White, modifier = Modifier.size(15.dp))
+                            }
+                            r == null -> Box(Modifier.size(18.dp).clip(CircleShape).border(1.5.dp, pal.none, CircleShape))
+                            r.overdue(today) -> Box(Modifier.size(18.dp).clip(CircleShape).background(pal.miss))
+                            else -> Box(Modifier.size(18.dp).clip(CircleShape).background(pal.mem))
+                        }
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Text((if (r != null && r.overdue(today)) "⚠ " else "") + "صفحة ${num(p)}", fontSize = 15.sp, modifier = Modifier.weight(0.7f))
+                    if (r != null) {
+                        Box(Modifier.weight(1.5f).padding(start = 4.dp)) {
+                            Text(if (r.finished) "المراجعة منتهية" else (if (r.overdue(today)) "مستحق مراجعة: " else "المراجعة القادمة: ") + fmtDate(r.nextRev()),
+                                fontSize = 10.sp, maxLines = 2, color = pal.miss,
+                                modifier = Modifier.background(pal.miss.copy(alpha = 0.14f), RoundedCornerShape(4.dp))
+                                    .padding(horizontal = 4.dp, vertical = 2.dp))
+                        }
+                        Box(Modifier.weight(1.3f).padding(start = 4.dp)) {
+                            Text("تسجيل: " + fmtDate(r.memAt), fontSize = 10.sp, maxLines = 2, color = pal.mem,
+                                modifier = Modifier.background(pal.mem.copy(alpha = 0.14f), RoundedCornerShape(4.dp))
+                                    .padding(horizontal = 4.dp, vertical = 2.dp))
+                        }
+                    }
+                }
+                HorizontalDivider(color = RowBg)
+            }
+            item { Spacer(Modifier.height(90.dp)) }
+        }
+        val lastReg = (if (selected.isNotEmpty()) selected.toList() else (1..book.pages).toList())
+            .mapNotNull { data[pkey(bookId, it)]?.memAt }.maxOrNull()
+        Surface(shadowElevation = 8.dp, color = CardBg) {
+            Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(10.dp)) {
+                Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("دورية المراجعة:", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = TextDark)
+                    Spacer(Modifier.width(8.dp))
+                    Surface(color = pal.miss.copy(alpha = 0.12f), shape = RoundedCornerShape(20.dp),
+                        modifier = Modifier.clickable { ivDlg = true }) {
+                        Row(Modifier.padding(start = 14.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(ivLabel(selIv ?: st.store.defaultInterval), fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                                color = pal.miss, textDecoration = TextDecoration.Underline)
+                            Icon(Icons.Default.ArrowDropDown, contentDescription = "اختيار مدة المراجعة",
+                                tint = pal.miss, modifier = Modifier.size(20.dp))
+                        }
+                    }
+                    if (selIv == null) {
+                        Spacer(Modifier.width(6.dp))
+                        Text("(الافتراضي)", fontSize = 11.sp, color = SubText)
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("تاريخ التسجيل:", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = SubText,
+                            maxLines = 1, softWrap = false)
+                        Text(lastReg?.let { fmtDate(it) } ?: "—", fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                            color = SubText, maxLines = 1, softWrap = false)
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { memorize(st, bookId, selected.toList(), selIv); selected = emptySet() }, enabled = selected.isNotEmpty(),
+                        modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = pal.mem)) { Text("حفظ") }
+                    Button(onClick = { reviewPages(st, bookId, selected.toList(), selIv); selected = emptySet() }, enabled = selected.isNotEmpty(),
+                        modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = pal.miss)) { Text("مراجعة") }
+                    OutlinedButton(onClick = { clearPages(st, bookId, selected.toList()); selected = emptySet() }, enabled = selected.isNotEmpty(),
+                        modifier = Modifier.weight(1f)) { Text("إزالة") }
+                }
             }
         }
     }
+    if (ivDlg) IntervalDialog(selIv, st.store.defaultInterval, onPick = { selIv = it; ivDlg = false }, onDismiss = { ivDlg = false })
 }
 
 /** قارئ صفحة من ملف المجلد المرفق: PDF أو صورة أو نص وورد. */
