@@ -21,7 +21,7 @@ object Features {
 
     /** هل الشاشة دي مسموح الوصول ليها في الوضع الحالي؟ */
     fun routeAllowed(sc: Scr): Boolean = when (sc) {
-        Scr.Library, Scr.Reader, Scr.Grid, Scr.Volume -> VOLUMES
+        Scr.Library, Scr.Reader, Scr.Volume -> VOLUMES
         Scr.Links -> LINKS
         else -> true
     }

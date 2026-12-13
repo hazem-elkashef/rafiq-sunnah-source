@@ -1,11 +1,5 @@
 package com.hazem.rafiqalsunnah
 
-data class BookDef(val name: String, val start: Int)
-data class VolumeDef(val num: Int, val title: String, val sub: String, val pages: Int, val books: List<BookDef>) {
-    fun endOf(i: Int): Int = if (i + 1 < books.size) books[i + 1].start - 1 else pages
-    fun bookAt(page: Int): Int = books.indexOfLast { it.start <= page }.coerceAtLeast(0)
-}
-
 object Seed {
     val volumes: List<VolumeDef> = listOf(
         VolumeDef(1, "المتفق عليه — الجزء الأول", "الصحيحين ١", 188, listOf(BookDef("الإيمان", 1), BookDef("الوضوء", 49), BookDef("الغسل", 58), BookDef("الحيض", 67), BookDef("خصال الفطرة", 70), BookDef("الصلاة", 73), BookDef("الجمعة", 143), BookDef("العيدين", 150), BookDef("السفر", 154), BookDef("صلاة الخوف", 158), BookDef("صلاة الكسوف", 160), BookDef("صلاة الاستسقاء", 163))),

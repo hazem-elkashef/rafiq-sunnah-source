@@ -72,6 +72,20 @@ object Backup {
         }
         state.put("pages", pages)
 
+        // سجلات الكتب الثلاثة: لكل حديث (كتاب، رقم حديث) — نفس حقول الصفحات
+        val bookRecs = JSONObject()
+        for ((k, r) in store.bookSnapshot()) {
+            val book = ((k - 900000000L) / 100000L).toInt()
+            val n = ((k - 900000000L) % 100000L).toInt()
+            val o = JSONObject()
+            o.put("m", day(r.memAt))
+            o.put("r", if (r.finished) day(r.lastRev) else day(r.lastRev + r.interval * 86400000L))
+            o.put("n", stepIndex(r.interval))
+            o.put("iv", r.interval)
+            bookRecs.put("$book:$n", o)
+        }
+        state.put("books", bookRecs)
+
         val reading = JSONObject()
         for (v in Seed.volumes) {
             val p = store.lastPage(v.num)
@@ -249,9 +263,11 @@ object Backup {
     fun importJson(store: Store, text: String): Int {
         val root = runCatching { JSONObject(text) }.getOrNull() ?: return -1
         val state = root.optJSONObject("state") ?: root
-        val pages = state.optJSONObject("pages") ?: return -1
+        val pages = state.optJSONObject("pages")
+        val bookRecs = state.optJSONObject("books")
+        if (pages == null && bookRecs == null) return -1
         var count = 0
-        val it = pages.keys()
+        val it = pages?.keys() ?: emptyList<String>().iterator()
         while (it.hasNext()) {
             val k = it.next()
             val parts = k.split(":")
@@ -266,6 +282,24 @@ object Backup {
             val lastRev = if (r != null) r - iv * 86400000L else m
             store.put(vol, page, PageRec(m, lastRev, iv))
             count++
+        }
+        if (bookRecs != null) {
+            val bk = bookRecs.keys()
+            while (bk.hasNext()) {
+                val k = bk.next()
+                val parts = k.split(":")
+                if (parts.size != 2) continue
+                val book = parts[0].toIntOrNull() ?: continue
+                val n = parts[1].toIntOrNull() ?: continue
+                val o = bookRecs.optJSONObject(k) ?: continue
+                val m = parseDay(o.optString("m")) ?: continue
+                val r = parseDay(o.optString("r"))
+                val idx = o.optInt("n", 0)
+                val iv = if (o.has("iv")) o.optInt("iv", STEPS[0]) else STEPS[idx.coerceIn(0, STEPS.size - 1)]
+                val lastRev = if (r != null) r - iv * 86400000L else m
+                store.putBook(book, n, PageRec(m, lastRev, iv))
+                count++
+            }
         }
         val and = state.optJSONObject("android")
         if (and != null) {

@@ -56,6 +56,8 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -103,7 +105,7 @@ data class Pal(
 
 val LocalPal = compositionLocalOf {
     Pal(Color(ColMemDef), Color(ColMissDef), Color(ColNoneDef),
-        Color(0xFFF8F2E4), Color.White, Color(0xFFFCF9F2), Color(0xFF212121), Color(0xFF757575), Color(0xFFE0DCD0), false)
+        Color(0xFFF8F2E4), Color.White, Color(0xFFFCF9F2), Color(0xFF212121), Color(0xFF424242), Color(0xFFE0DCD0), false)
 }
 
 /** نظام ألوان ماتيريال مشتق من اللوحة: يضبط خلفية الحوارات ونصوصها وأزرارها في الوضعين. */
@@ -119,6 +121,20 @@ fun rafiqScheme(pal: Pal) = if (pal.night) darkColorScheme(
 
 /** خط التطبيق (نفس خط عنوان التطبيق) — تُمرَّر به شاشة الإعدادات. */
 val LocalKufi = staticCompositionLocalOf<FontFamily?> { null }
+
+/** خط العناوين: Cairo (SIL OFL) — للعناوين وحدها، والمتن يبقى على Amiri. */
+@Composable
+fun rememberDisplayFont(): FontFamily? {
+    val ctx = LocalContext.current
+    return remember {
+        runCatching {
+            FontFamily(
+                Font("fonts/Cairo-Variable.ttf", ctx.assets, weight = FontWeight.Bold),
+                Font("fonts/Cairo-Variable.ttf", ctx.assets, weight = FontWeight.Normal)
+            )
+        }.getOrNull()
+    }
+}
 
 @Composable
 fun rememberKufiFont(): FontFamily? {
@@ -139,6 +155,14 @@ val LineCol: Color @Composable get() = LocalPal.current.line
 @Composable
 fun tint(c: Color): Color = if (LocalPal.current.night) lightenC(c, 0.40f) else c
 
+/** لون خط التطبيق المختار من الإعدادات. */
+fun appInkColor(ink: Int, night: Boolean): Color = when (ink) {
+    1 -> if (night) Color(0xFFE8D3B0) else Color(0xFF3B2A1A)
+    2 -> if (night) Color(0xFFBFD4E8) else Color(0xFF12305A)
+    3 -> if (night) Color(0xFFC6DFC6) else Color(0xFF14401F)
+    else -> if (night) Color(0xFFF1F6F2) else Color(0xFF212121)
+}
+
 // ---------- model ----------
 data class PageRec(val memAt: Long, val lastRev: Long, val interval: Int) {
     /** ٠ = المراجعة منتهية: لا موعد قادم ولا تنبيه، والصفحة تبقى محفوظة. */
@@ -158,6 +182,12 @@ fun fmtDate(ts: Long): String {
     val raw = SimpleDateFormat("d MMMM yyyy", Locale("ar")).format(Date(ts))
     return raw.map { if (it in '0'..'9') AR[it - '0'] else it }.joinToString("")
 }
+/** يوم الأسبوع والتاريخ بلا سنة: «السبت ١٢ ديسمبر». */
+fun fmtDayDate(ts: Long): String {
+    val raw = SimpleDateFormat("EEEE d MMMM", Locale("ar")).format(Date(ts))
+    return raw.map { if (it in '0'..'9') AR[it - '0'] else it }.joinToString("")
+}
+
 private val AR = charArrayOf('٠','١','٢','٣','٤','٥','٦','٧','٨','٩')
 fun num(n: Int): String = n.toString().map { if (it in '0'..'9') AR[it - '0'] else it }.joinToString("")
 fun hhmm(h: Int): String = "${num(h)}:٠٠"
@@ -218,8 +248,36 @@ class Store(ctx: Context) {
         keep.forEach { (k, v) -> when (v) { is Int -> e.putInt(k, v); is String -> e.putString(k, v) } }
         e.apply()
     }
-    fun lastPage(vol: Int): Int = sp.getInt("lp:$vol", 0)
-    fun setLast(vol: Int, page: Int) { sp.edit().putInt("lp:$vol", page).putInt("lastvol", vol).apply() }
+    // سجلات الكتب الثلاثة: لكل حديث (كتاب، رقم حديث) في نطاق مستقل عن المجلدات
+    fun getBook(book: Int, n: Int): PageRec? {
+        val v = sp.getString("b:$book:$n", null) ?: return null
+        val f = v.split(",")
+        if (f.size != 3) return null
+        return PageRec(f[0].toLongOrNull() ?: 0L, f[1].toLongOrNull() ?: 0L, f[2].toIntOrNull() ?: 7)
+    }
+    fun putBook(book: Int, n: Int, r: PageRec?) {
+        val e = sp.edit()
+        if (r == null) e.remove("b:$book:$n") else e.putString("b:$book:$n", "${r.memAt},${r.lastRev},${r.interval}")
+        e.apply()
+    }
+    fun bookSnapshot(): Map<Long, PageRec> {
+        val out = HashMap<Long, PageRec>()
+        for ((k, v) in sp.all) {
+            if (!k.startsWith("b:") || v !is String) continue
+            val parts = k.split(":")
+            if (parts.size != 3) continue
+            val book = parts[1].toIntOrNull() ?: continue
+            val n = parts[2].toIntOrNull() ?: continue
+            val f = v.split(",")
+            if (f.size == 3) {
+                val mem = f[0].toLongOrNull() ?: continue
+                if (mem > 0L) out[bpkey(book, n)] = PageRec(mem, f[1].toLongOrNull() ?: mem, f[2].toIntOrNull() ?: 7)
+            }
+        }
+        return out
+    }
+
+    fun lastPage(vol: Int): Int = sp.getInt("lp:$vol", 0)    fun setLast(vol: Int, page: Int) { sp.edit().putInt("lp:$vol", page).putInt("lastvol", vol).apply() }
     var lastVol: Int
         get() = sp.getInt("lastvol", 0)
         set(v) { sp.edit().putInt("lastvol", v).apply() }
@@ -229,6 +287,11 @@ class Store(ctx: Context) {
     var lastBackupDay: String
         get() = sp.getString("lastBackupDay", "") ?: ""
         set(v) { sp.edit().putString("lastBackupDay", v).apply() }
+
+    /** وحدة الحفظ: hadith أو page. الصفحة تتفعّل لما توصل خريطة الصفحات. */
+    var unit: String
+        get() = sp.getString("unit", "hadith") ?: "hadith"
+        set(v) { sp.edit().putString("unit", v).apply() }
     // مجلد النسخ الاحتياطي المختار من منتقي النظام (SAF) — فارغ = المسار الافتراضي
     var backupTree: String
         get() = sp.getString("backupTree", "") ?: ""
@@ -273,6 +336,16 @@ class Store(ctx: Context) {
         get() = sp.getInt("themeMode", 0)
         set(v) { sp.edit().putInt("themeMode", v).apply() }
     // فهرس الخلفية داخل DayBgs / NightBgs
+    /** حجم خط التطبيق كنسبة (١٠٠ = افتراضي). القارئ عنده حجمه المستقل. */
+    var appFontScale: Int
+        get() = sp.getInt("appFs", 100)
+        set(v) { sp.edit().putInt("appFs", v.coerceIn(85, 140)).apply() }
+
+    /** لون خط التطبيق: ٠ أسود · ١ بني · ٢ أزرق · ٣ أخضر. */
+    var appInk: Int
+        get() = sp.getInt("appInk", 0)
+        set(v) { sp.edit().putInt("appInk", v.coerceIn(0, 3)).apply() }
+
     var bgDay: Int
         get() = sp.getInt("bgDay", 1)
         set(v) { sp.edit().putInt("bgDay", v).apply() }
@@ -299,13 +372,16 @@ class AppState(val store: Store) {
     var scr by mutableStateOf(Scr.Track)
     var vol by mutableStateOf(1)
     var searchOpen by mutableStateOf(false)
+    var addBook by mutableStateOf(false)  // افتح «إضافة مجلد» فور الوصول لشاشة مجلداتي
     var listMode by mutableStateOf(0)   // 0 محفوظ · 1 يحتاج مراجعة · 2 غير محفوظ
     var jumpPage by mutableStateOf(-1)  // صفحة مطلوبة في القارئ (0-based)، -1 = آخر موضع
     var preSel by mutableStateOf<Set<Int>>(emptySet())  // صفحات مستحقة تُسلَّم لشاشة المجلد محدَّدة
     // «من الراوي»
-    var qVol by mutableStateOf(1)
-    var qBook by mutableStateOf("")
+    var rawiBook by mutableStateOf(1)
     var quiz by mutableStateOf<QuizSession?>(null)
+    // قارئ الكتب الثلاثة
+    var readerBook by mutableStateOf(1)
+    var readerHadith by mutableStateOf(0)   // ٠ = كمّل من آخر موضع
     var qHadith by mutableStateOf<QHadith?>(null)
     // 1.4.29: real back stack. Every screen remembers where it was opened from,
     // so back returns to the actual previous screen instead of a fixed guess.
@@ -338,17 +414,17 @@ class AppState(val store: Store) {
             val card = if (whiteish) Color.White else lightenC(bg, 0.85f)
             val row = if (whiteish) darkenC(bg, 0.05f) else lightenC(bg, 0.50f)
             return Pal(memBase, missBase, noneBase, bg, card, row,
-                Color(0xFF212121), Color(0xFF757575), darkenC(bg, 0.10f), false)
+                appInkColor(store.appInk, false), Color(0xFF424242), darkenC(bg, 0.10f), false)
         }
         val bg = Color(NightBgs[store.bgNight.coerceIn(0, NightBgs.size - 1)])
         val memN = if (store.cMem == ColMemDef) Color(0xFFA8DDB0) else lightenC(memBase, 0.45f)
         return Pal(memN, lightenC(missBase, 0.30f), lightenC(noneBase, 0.55f), bg,
             lightenC(bg, 0.09f), lightenC(bg, 0.15f),
-            Color(0xFFF1F6F2), Color(0xFFB9C6BC), lightenC(bg, 0.20f), true)
+            appInkColor(store.appInk, true), Color(0xFFC9D4CB), lightenC(bg, 0.20f), true)
     }
 }
 
-enum class Scr { Home, Track, Mid, Library, Reader, Links, Grid, Volume, Schedule, Estimator, Settings, Merits, List, Rawi, RawiBooks, RawiBabs, RawiQuiz, RawiHadith, Files, Books, BookPages, BookViewer }
+enum class Scr { Home, Track, Mid, Library, Reader, Links, Grid, Volume, Schedule, Estimator, Settings, Merits, List, Rawi, RawiQuiz, RawiHadith, Files, Books, BookPages, BookViewer, BookRead, BookRecord, RawiBabs, ReadPick }
 
 // ---------- actions ----------
 fun memorize(st: AppState, vol: Int, pages: List<Int>, iv: Int? = null) {
@@ -380,19 +456,32 @@ fun volStats(v: VolumeDef, data: Map<Long, PageRec>, today: Long): Triple<Int, I
 // ---------- shared UI ----------
 @Composable
 fun RafiqTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = lightColorScheme(primary = Color(ColMemDef), background = ScreenBg, surface = CardBg), content = content)
+    val ctxT = LocalContext.current
+    val st = remember { Store(ctxT) }
+    val d = LocalDensity.current
+    val scale = st.appFontScale / 100f
+    CompositionLocalProvider(LocalDensity provides Density(d.density, d.fontScale * scale)) {
+        MaterialTheme(colorScheme = lightColorScheme(primary = Color(ColMemDef), background = ScreenBg, surface = CardBg), content = content)
+    }
 }
 
 @Composable
-fun AppBar(title: String, onBack: (() -> Unit)? = null, onMenu: (() -> Unit)? = null, onSearch: (() -> Unit)? = null, greenTitle: Boolean = false, kufiTitle: Boolean = false) {
-    val kf = rememberKufiFont()
-    val titleFont: FontFamily? = if (kufiTitle) kf else null
+fun AppBar(title: String, onBack: (() -> Unit)? = null, onMenu: (() -> Unit)? = null, onSearch: (() -> Unit)? = null, greenTitle: Boolean = false, kufiTitle: Boolean = false,
+            icon: androidx.compose.ui.graphics.vector.ImageVector? = null, iconTint: Color? = null) {
+    val titleFont: FontFamily? = rememberDisplayFont()
     Surface(color = CardBg, shadowElevation = 2.dp) {
         Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             if (onSearch != null) IconButton(onClick = onSearch) { Icon(Icons.Default.Search, contentDescription = "بحث", tint = TextDark) }
-            Text(title, color = if (greenTitle) Color(ColMemDef) else TextDark, fontSize = if (kufiTitle) 17.sp else 19.sp, fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center, maxLines = 1, softWrap = false, fontFamily = titleFont,
-                modifier = Modifier.weight(1f).padding(horizontal = 4.dp))
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                if (icon != null) {
+                    Icon(icon, contentDescription = null, tint = iconTint ?: (if (greenTitle) Color(ColMemDef) else TextDark),
+                        modifier = Modifier.size(24.dp))
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text(title, color = if (greenTitle) Color(ColMemDef) else TextDark, fontSize = 23.sp, fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center, maxLines = 1, softWrap = false, fontFamily = titleFont,
+                    modifier = Modifier.padding(horizontal = 4.dp))
+            }
             if (onBack != null) IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, contentDescription = "رجوع", tint = TextDark) }
             else if (onMenu != null) IconButton(onClick = onMenu) { Icon(Icons.Default.Menu, contentDescription = "القائمة", tint = Color(ColMemDef)) }
             else if (onSearch == null) Spacer(Modifier.width(44.dp))
@@ -510,26 +599,19 @@ fun Root() {
                                 Text("رفيق حفظ السُّنَّة", color = Color(ColMemDef), fontSize = 20.sp, fontWeight = FontWeight.Bold,
                                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp))
                                 DrawerItem(Icons.Default.Home, "الرئيسية", tint(Color(0xFF455A64))) { st.goRoot(Scr.Track); scope.launch { drawerState.close() } }
-                                if (Features.VOLUMES) DrawerItem(Icons.Default.LibraryBooks, "تصفح وقراءة المجلدات", tint(Color(0xFF00695C))) { st.goRoot(Scr.Library); scope.launch { drawerState.close() } }
-                                if (Features.LINKS) DrawerItem(Icons.Default.Send, "روابط مهمة (الصوتيات والشروح)", tint(Color(0xFF229ED9))) { st.goRoot(Scr.Links); scope.launch { drawerState.close() } }
-                                DrawerItem(Icons.Default.Check, "تسجيل الحفظ أو المراجعة", Color(ColMemDef)) { st.goRoot(Scr.Mid); scope.launch { drawerState.close() } }
+                                DrawerItem(Icons.Default.MenuBook, "القراءة والحفظ", tint(Color(0xFF5D4037))) { st.goRoot(Scr.ReadPick); scope.launch { drawerState.close() } }
+                                DrawerItem(Icons.Default.Check, "تسجيل حفظ أو مراجعة", Color(ColMemDef)) { st.goRoot(Scr.Grid); scope.launch { drawerState.close() } }
+                                DrawerItem(Icons.Default.Person, "من الراوي", tint(Color(0xFF6A1B9A))) { st.goRoot(Scr.Rawi); scope.launch { drawerState.close() } }
                                 DrawerItem(Icons.Default.Folder, "كتبي", Color(ColMemDef)) { st.goRoot(Scr.Books); scope.launch { drawerState.close() } }
                                 DrawerItem(Icons.Default.DateRange, "جدول المراجعة", SubText) { st.goRoot(Scr.Schedule); scope.launch { drawerState.close() } }
-                                DrawerItem(Icons.Default.Folder, "الملفات", tint(Color(0xFF00695C))) { st.goRoot(Scr.Files); scope.launch { drawerState.close() } }
-                                DrawerItem(Icons.Default.Settings, "إعدادات", tint(Color(0xFF6D4C41))) { st.goRoot(Scr.Settings); scope.launch { drawerState.close() } }
                                 DrawerItem(Icons.Default.CalendarMonth, "تقدير تاريخ الختم", tint(Color(0xFFC62828))) { st.goRoot(Scr.Estimator); scope.launch { drawerState.close() } }
-                                DrawerItem(Icons.Default.MenuBook, "فضل حفظ السنة", tint(Color(0xFF5D4037))) { st.goRoot(Scr.Merits); scope.launch { drawerState.close() } }
-                                DrawerItem(Icons.Default.Star, "تقييم البرنامج", tint(Color(0xFFF9A825))) {
-                                    val i = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("market://details?id=com.hazem.rafiqalsunnah"))
-                                    runCatching { ctx.startActivity(i) }.onFailure {
-                                        ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://play.google.com/store/apps/details?id=com.hazem.rafiqalsunnah")))
-                                    }
-                                    scope.launch { drawerState.close() }
-                                }
-                                DrawerItem(Icons.Default.Share, "ارسال البرنامج", tint(Color(0xFFC62828))) {
+                                DrawerItem(Icons.Default.Settings, "الإعدادات", tint(Color(0xFF6D4C41))) { st.goRoot(Scr.Settings); scope.launch { drawerState.close() } }
+                                DrawerItem(Icons.Default.Share, "مشاركة التطبيق", tint(Color(0xFFC62828))) {
                                     val i = Intent(Intent.ACTION_SEND).setType("text/plain")
-                                    i.putExtra(Intent.EXTRA_TEXT, "رفيق حفظ السُّنَّة — برنامج متابعة حفظ دواوين السنة للشيخ يحيى اليحيى.")
-                                    ctx.startActivity(Intent.createChooser(i, "ارسال"))
+                                    i.putExtra(Intent.EXTRA_TEXT,
+                                        "رفيق حفظ السُّنَّة — تطبيق لمتابعة حفظك ومراجعتك للحديث، ومعه ثلاثة كتب مشكولة: الأربعون النووية، ورياض الصالحين، وعمدة الأحكام.\n" +
+                                        "للتحميل: https://rafiq-sunnah-apk.hazem-elkashef.workers.dev/rafiq.apk")
+                                    ctx.startActivity(Intent.createChooser(i, "مشاركة التطبيق"))
                                     scope.launch { drawerState.close() }
                                 }
                             }
@@ -539,17 +621,26 @@ fun Root() {
             ) {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                     Column(Modifier.fillMaxSize().background(ScreenBg).statusBarsPadding()) {
-                        when (if (Features.routeAllowed(st.scr)) st.scr else Scr.Track) {
-                            Scr.Home -> HomeScreen(st, data, today, { scope.launch { drawerState.open() } })
+                        if (!Features.routeAllowed(st.scr)) {
+                            // لا سقوط صامت على الرئيسية: الشاشة المغلقة تُعلن نفسها
+                            Column(Modifier.fillMaxSize()) {
+                                AppBar("غير متاح", onBack = { st.back() })
+                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    Text("هذه الشاشة غير متاحة في هذه النسخة.", fontSize = 14.sp, color = SubText)
+                                }
+                            }
+                        } else when (st.scr) {
+                            Scr.Home, Scr.Mid -> HomeScreen(st, data, today, { scope.launch { drawerState.open() } })
                             Scr.Track -> HomeScreen(st, data, today, { scope.launch { drawerState.open() } })
-                            Scr.Mid -> MidScreen(st, { st.back() })
                             Scr.Books -> BooksScreen(st, { st.back() })
                             Scr.BookPages -> BookPagesScreen(st, data, today, st.vol, { st.back() })
                             Scr.BookViewer -> BookViewerScreen(st, st.vol, { st.back() })
+                            Scr.BookRead -> BookReaderScreen(st, { st.back() })
+                            Scr.BookRecord -> BookRecordScreen(st, data + st.store.bookSnapshot(), today, { st.back() })
+                            Scr.ReadPick -> ReadPickScreen(st, { st.back() })
                             Scr.Library -> LibraryScreen(st, { st.back() }, { n -> st.vol = n; st.go(Scr.Reader) })
                             Scr.Reader -> ReaderScreen(st, st.vol, { st.back() })
                             Scr.Rawi -> RawiVolumesScreen(st, { st.back() })
-                            Scr.RawiBooks -> RawiBooksScreen(st, { st.back() })
                             Scr.RawiBabs -> RawiBabsScreen(st, { st.back() })
                             Scr.RawiQuiz -> RawiQuizScreen(st, { st.quiz = null; st.back() }, { h -> st.qHadith = h; st.go(Scr.RawiHadith) })
                             Scr.RawiHadith -> RawiHadithScreen(st, { st.back() })
@@ -573,26 +664,8 @@ fun Root() {
     }
 }
 
-// ---------- middle screen: record / browse / links ----------
 @Composable
-fun MidScreen(st: AppState, onBack: () -> Unit) {
-    AppBar("تسجيل حفظ أو مراجعة", onBack = onBack, greenTitle = true)
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 8.dp)) {
-        BigChoiceCard(Icons.Default.Folder, "كتبي", "أضف ملف من جهازك، وسمّيه، وسجّل حفظك ومراجعتك", Color(ColMemDef)) { st.go(Scr.Books) }
-        Spacer(Modifier.height(10.dp))
-        BigChoiceCard(Icons.Default.Check, "تسجيل مراجعة أو حفظ", "اختَر المجلد اللي حفظت أو راجعت فيه", Color(ColMemDef)) { st.go(Scr.Books) }
-        Spacer(Modifier.height(10.dp))
-        if (Features.VOLUMES) BigChoiceCard(Icons.Default.LibraryBooks, "تصفح المجلدات", "افتح المجلد واقرأ صفحاته", tint(Color(0xFF00695C))) { st.go(Scr.Library) }
-        Spacer(Modifier.height(10.dp))
-        BigChoiceCard(Icons.Default.Person, "من الراوي", "اختبر حفظك لأسماء رواة الأحاديث", tint(Color(0xFF6A1B9A))) { st.go(Scr.Rawi) }
-        Spacer(Modifier.height(10.dp))
-        if (Features.LINKS) BigChoiceCard(Icons.Default.Send, "روابط مهمة (الصوتيات والشروح)", "صوتيات الجمع بين الصحيحين وروابط أخرى", tint(Color(0xFF229ED9))) { st.go(Scr.Links) }
-    }
-}
-
-@Composable
-fun BigChoiceCard(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, sub: String, color: Color, onClick: () -> Unit) {
-    Surface(color = CardBg, modifier = Modifier.fillMaxWidth().clickable { onClick() }, shape = RoundedCornerShape(10.dp), shadowElevation = 1.dp) {
+fun BigChoiceCard(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, sub: String, color: Color, onClick: () -> Unit) {    Surface(color = CardBg, modifier = Modifier.fillMaxWidth().clickable { onClick() }, shape = RoundedCornerShape(10.dp), shadowElevation = 1.dp) {
         Row(Modifier.padding(horizontal = 14.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(40.dp).background(color.copy(alpha = 0.12f), RoundedCornerShape(20.dp)), contentAlignment = Alignment.Center) {
                 Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(22.dp))
@@ -600,7 +673,7 @@ fun BigChoiceCard(icon: androidx.compose.ui.graphics.vector.ImageVector, title: 
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(title, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = TextDark)
-                Text(sub, fontSize = 12.sp, color = SubText, modifier = Modifier.padding(top = 2.dp))
+                Text(sub, fontSize = 13.sp, color = SubText, modifier = Modifier.padding(top = 2.dp))
             }
             Icon(Icons.Default.ArrowBack, contentDescription = null, tint = SubText, modifier = Modifier.size(18.dp))
         }
@@ -613,163 +686,171 @@ fun HomeScreen(st: AppState, data: Map<Long, PageRec>, today: Long, onMenu: () -
     val pal = LocalPal.current
     val ctx = LocalContext.current
     val books = remember(st.tick) { Books.list(ctx) }
-    // نفس لوحة الرئيسية القديمة، بس كل الأرقام من مجلدات المستخدم هو
-    var green = 0; var red = 0; var grey = 0
-    books.forEach { b ->
-        for (p in 1..b.pages) {
-            val r = data[pkey(b.id, p)]
-            when {
-                r == null -> grey++
-                r.overdue(today) -> red++
-                else -> green++
-            }
+    val rp = remember { ReaderPrefs(ctx) }
+    val unit = st.store.unit
+    val bdata = remember(st.tick) { st.store.bookSnapshot() }
+    // الكتب الثلاثة بنفس وحدة الحفظ المختارة: هي أساس اللوحة، لا مجلداته وحدها
+    val three = remember(unit, st.tick, today) {
+        RawiCatalog.books.map { bk ->
+            Triple(bk, bookRows(QuizData.forBook(ctx, bk.v), bk.v, unit, rp.perPage, bdata, today), 0)
         }
     }
-    val total = books.sumOf { it.pages }
-    val mine = data.entries.filter { Books.isBookId((it.key / 100000L).toInt()) }
-    val lastAct = mine.maxOfOrNull { maxOf(it.value.memAt, it.value.lastRev) }
-    val nextDue = mine.filter { !it.value.finished }.minOfOrNull { it.value.nextRev() }
-    AppBar("رفيق حفظ السُّنَّة", onMenu = onMenu, greenTitle = true, kufiTitle = true)
+    val ownRecs = data.entries.filter { Books.isBookId((it.key / 100000L).toInt()) }
+
+    var green = 0; var red = 0; var grey = 0
+    ownRecs.forEach { e ->
+        val r = e.value
+        when {
+            r.overdue(today) -> red++
+            else -> green++
+        }
+    }
+    three.forEach { (_, rows, _) -> rows.forEach { row ->
+        val r = row.rec
+        when {
+            r == null -> grey++
+            r.overdue(today) -> red++
+            else -> green++
+        }
+    } }
+    val total = green + red + grey
+
+    // آخر نشاط ومواعيد المراجعة: من نفس السجلات، للمجلدات وللكتب الثلاثة معًا
+    var lastMem = 0L; var lastRev = 0L
+    ownRecs.forEach { e -> if (e.value.memAt > lastMem) lastMem = e.value.memAt; if (e.value.lastRev > lastRev) lastRev = e.value.lastRev }
+    var nextDue = Long.MAX_VALUE
+    ownRecs.forEach { e -> if (!e.value.finished && e.value.nextRev() < nextDue) nextDue = e.value.nextRev() }
+    data class Due(val name: String, val sub: String, val at: Long, val open: () -> Unit)
+    val dues = ArrayList<Due>()
+    ownRecs.forEach { e ->
+        if (e.value.overdue(today)) {
+            val v = (e.key / 100000L).toInt(); val pg = (e.key % 100000L).toInt()
+            dues.add(Due(Books.nameOf(ctx, v), "صفحة " + num(pg), e.value.nextRev()) {
+                st.preSel = setOf(pg); st.vol = v; st.go(Scr.BookPages)
+            })
+        }
+    }
+    three.forEach { (bk, rows, _) -> rows.forEach { row ->
+        val r = row.rec ?: return@forEach
+        if (r.memAt > lastMem) lastMem = r.memAt
+        if (r.lastRev > lastRev) lastRev = r.lastRev
+        if (!r.finished && r.nextRev() < nextDue) nextDue = r.nextRev()
+        if (r.overdue(today)) dues.add(Due(bk.name, row.label, r.nextRev()) {
+            st.readerBook = bk.v; st.go(Scr.BookRecord)
+        })
+    } }
+    val lastAct = maxOf(lastMem, lastRev)
+    // وجهة «آخر حفظ»: نفس العنصر الذي صنع التاريخ، لا أول عنصر في القائمة
+    var lastTarget: () -> Unit = {}
+    var lastTargetT = 0L
+    ownRecs.forEach { e ->
+        val t = maxOf(e.value.memAt, e.value.lastRev)
+        if (t > lastTargetT) {
+            lastTargetT = t
+            val v = (e.key / 100000L).toInt(); val pg = (e.key % 100000L).toInt()
+            lastTarget = { st.preSel = setOf(pg); st.vol = v; st.go(Scr.BookPages) }
+        }
+    }
+    three.forEach { (bk, rows, _) -> rows.forEach { row ->
+        val rec = row.rec
+        if (rec != null) {
+            val t = maxOf(rec.memAt, rec.lastRev)
+            if (t > lastTargetT) {
+                lastTargetT = t
+                val n = row.hadiths.firstOrNull() ?: 0
+                lastTarget = { st.readerBook = bk.v; st.readerHadith = n; st.go(Scr.BookRead) }
+            }
+        }
+    } }
+    val revIsLast = lastRev > lastMem
+    val late = dues.count { dayStart(it.at) < today }
+    val sortedDues = dues.sortedBy { it.at }
+
+    AppBar("رفيق حفظ السُّنَّة", onMenu = onMenu, greenTitle = true, kufiTitle = true, icon = Icons.Default.Home)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Surface(color = Color(ColMemDef), modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp).clickable { st.go(Scr.Mid) },
-            shape = RoundedCornerShape(10.dp), shadowElevation = 2.dp) {
-            Row(Modifier.padding(horizontal = 16.dp, vertical = 15.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("تسجيل حفظ أو مراجعة", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                    Text("سجّل ما حفظته أو راجعته في مجلداتك", fontSize = 12.sp, color = mixc(pal.card, pal.mem, 0.12f), modifier = Modifier.padding(top = 2.dp))
-                }
-                Spacer(Modifier.width(8.dp))
-                Icon(Icons.Default.ArrowBack, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-            }
+        // ---------- سطر ترحيب بالاسم، نصّ لا زر ----------
+        val myName = st.store.userName.trim()
+        if (myName.isNotBlank()) {
+            Text("السلام عليكم، " + myName, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = tint(Color(0xFF1B5E20)),
+                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 2.dp), textAlign = TextAlign.Start)
         }
-        if (books.isEmpty()) {
-            Surface(color = CardBg, modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp), shape = RoundedCornerShape(10.dp), shadowElevation = 1.dp) {
-                Column(Modifier.padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("مفيش مجلدات لسه", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = TextDark)
-                    Spacer(Modifier.height(4.dp))
-                    Text("أضف مجلد باسم من اختيارك وعدد صفحات، والملف اختياري.", fontSize = 13.sp, color = SubText, textAlign = TextAlign.Center)
-                    Spacer(Modifier.height(10.dp))
-                    Button(onClick = { st.go(Scr.Books) }, colors = ButtonDefaults.buttonColors(containerColor = Color(ColMemDef))) {
-                        Text("إضافة مجلد", fontSize = 14.sp)
+        // ---------- اللوحة: الدونات والنشاط والمراجعات، على الكتب الثلاثة ومجلداته ----------
+        Surface(color = CardBg, modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), shape = RoundedCornerShape(8.dp), shadowElevation = 1.dp) {
+            Column(Modifier.padding(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(end = 6.dp), horizontalAlignment = Alignment.Start) {
+                        LegendRow(pal.mem, "محفوظ", green, pal.mem, countColor = pal.mem) { st.listMode = 0; st.go(Scr.List) }
+                        LegendRow(pal.miss, "يحتاج مراجعة", red, pal.miss, countColor = pal.miss) { st.listMode = 1; st.go(Scr.List) }
+                        LegendRow(Color(0xFF424242), "غير محفوظ", grey, Color(0xFF424242), countColor = Color(0xFF424242)) { st.listMode = 2; st.go(Scr.List) }
                     }
-                }
-            }
-        } else {
-            LazyRow(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(horizontal = 10.dp)) {
-                items(count = books.size) { i ->
-                    val b = books[i]
-                    var g = 0; var r = 0; var bl = 0
-                    for (pg in 1..b.pages) {
-                        val rec = data[pkey(b.id, pg)]
-                        when {
-                            rec == null -> bl++
-                            rec.overdue(today) -> r++
-                            else -> g++
-                        }
-                    }
-                    Surface(color = CardBg, modifier = Modifier.width(150.dp).clickable { st.vol = b.id; st.go(Scr.BookPages) },
-                        shape = RoundedCornerShape(10.dp), shadowElevation = 1.dp) {
-                        Column(Modifier.padding(12.dp)) {
-                            Text(b.name + " · " + num(b.pages) + " صفحة", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = TextDark, maxLines = 2)
-                            Spacer(Modifier.height(8.dp))
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(num(g), color = pal.mem, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                                Spacer(Modifier.width(10.dp))
-                                Text(num(r), color = pal.miss, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                                if (bl > 0) { Spacer(Modifier.width(10.dp)); Text(num(bl), color = pal.none, fontSize = 18.sp, fontWeight = FontWeight.Bold) }
-                            }
-                        }
-                    }
-                }
-                item {
-                    Surface(color = CardBg, modifier = Modifier.width(110.dp).clickable { st.go(Scr.Books) },
-                        shape = RoundedCornerShape(10.dp), shadowElevation = 1.dp) {
-                        Column(Modifier.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(Icons.Default.Add, contentDescription = null, tint = tint(Color(0xFF00695C)))
-                            Spacer(Modifier.height(6.dp))
-                            Text("إضافة مجلد", fontSize = 12.sp, color = tint(Color(0xFF00695C)), textAlign = TextAlign.Center)
-                        }
-                    }
-                }
-            }
-            Surface(color = CardBg, modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), shape = RoundedCornerShape(8.dp), shadowElevation = 1.dp) {
-                Column(Modifier.padding(10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f).padding(end = 6.dp), horizontalAlignment = Alignment.Start) {
-                            LegendRow(pal.mem, "محفوظ", green, TextDark) { st.listMode = 0; st.go(Scr.List) }
-                            LegendRow(pal.miss, "يحتاج مراجعة", red, TextDark) { st.listMode = 1; st.go(Scr.List) }
-                            LegendRow(pal.none, "غير محفوظ", grey, TextDark, countColor = TextDark) { st.listMode = 2; st.go(Scr.List) }
-                        }
-                        Box(Modifier.weight(1.7f).height(136.dp), contentAlignment = Alignment.Center) {
-                            Donut(green, red, grey, pal, total, dia = 136, stroke = 22)
-                        }
+                    Box(Modifier.weight(1.45f).height(136.dp), contentAlignment = Alignment.Center) {
+                        Donut(green, red, grey, pal, total, dia = 136, stroke = 22)
                     }
                 }
             }
         }
-        RawiScoreCard(st)
-        if (books.isNotEmpty()) {
-            run {
-                val lastMem = mine.maxOfOrNull { it.value.memAt } ?: 0L
-                val lastRev = mine.maxOfOrNull { it.value.lastRev } ?: 0L
-                val revIsLast = lastRev > lastMem
-                val actTint = if (revIsLast) pal.miss else pal.mem
-                val actText = if (revIsLast) pal.miss else tint(Color(0xFF1B5E20))
-                val actLabel = when {
-                    lastAct == null -> "لم يتم التسجيل بعد"
-                    revIsLast && dayStart(lastAct) == today -> "تم آخر مراجعة اليوم"
-                    revIsLast -> "آخر مراجعة: " + fmtDate(lastAct)
-                    dayStart(lastAct) == today -> "تم آخر حفظ اليوم"
-                    else -> "آخر حفظ: " + fmtDate(lastAct)
+        if (total == 0 || lastAct == 0L) {
+            Surface(color = mixc(pal.card, pal.mem, 0.10f), modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), shape = RoundedCornerShape(8.dp)) {
+                Row(Modifier.padding(horizontal = 12.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Menu, contentDescription = null, tint = pal.mem, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("ابدأ من قائمة ☰: «تسجيل حفظ أو مراجعة» لتسجيل أول حديث، و«القراءة والحفظ» للقراءة.",
+                        fontSize = 14.sp, color = TextDark, lineHeight = 19.sp)
                 }
-                Surface(color = mixc(pal.card, if (revIsLast) pal.miss else pal.mem, 0.12f), modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), shape = RoundedCornerShape(8.dp)) {
-                    Row(Modifier.padding(horizontal = 12.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.CheckCircle, contentDescription = null, tint = actTint, modifier = Modifier.size(20.dp))
+            }
+        }
+        if (lastAct > 0L) {
+            // «آخر حفظ» ثم اليوم والتاريخ. أخضر وعلامة صح لو النشاط النهارده فعلًا، ورمادي لو أقدم.
+            val actIsToday = dayStart(lastAct) == today
+            val actIsYesterday = dayStart(lastAct) == dayStart(today - 86400000L)
+            val actWord = if (revIsLast) "آخر مراجعة" else "آخر حفظ"
+            val actDay = (if (actIsYesterday) "أمس " else "") + fmtDayDate(lastAct)
+            val actTint = when {
+                actIsToday -> if (revIsLast) pal.miss else pal.mem
+                else -> Color(0xFF757575)
+            }
+            Surface(color = if (actIsToday) mixc(pal.card, if (revIsLast) pal.miss else pal.mem, 0.12f) else pal.row,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp).clickable { lastTarget() }, shape = RoundedCornerShape(8.dp)) {
+                Row(Modifier.padding(horizontal = 12.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(if (actIsToday) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
+                        contentDescription = null, tint = actTint, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(actWord, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = TextDark)
+                    Spacer(Modifier.width(10.dp))
+                    Text(actDay, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                        color = if (actIsToday) actTint else Color(0xFF424242))
+                }
+            }
+        }
+        Surface(color = CardBg, modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp).clickable { st.go(Scr.Schedule) }, shape = RoundedCornerShape(8.dp), shadowElevation = 1.dp) {
+            Column(Modifier.padding(12.dp)) {
+                Text("مراجعات اليوم: " + (if (dues.isEmpty()) "لا يوجد" else num(dues.size)) + (if (late > 0) " (منها " + num(late) + " متأخرة)" else ""),
+                    fontSize = 15.sp, fontWeight = FontWeight.Bold, color = if (dues.isEmpty()) TextDark else pal.miss)
+                sortedDues.take(3).forEach { d ->
+                    val isLate = dayStart(d.at) < today
+                    Text((if (isLate) "⚠ " else "") + d.name + " · " + d.sub + " · " + fmtDate(d.at),
+                        fontSize = 14.sp, color = pal.miss, modifier = Modifier.padding(top = 4.dp))
+                }
+            }
+        }
+        Surface(color = CardBg, modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp).clickable { st.go(Scr.Schedule) }, shape = RoundedCornerShape(8.dp), shadowElevation = 1.dp) {
+            Column(Modifier.padding(12.dp)) {
+                Text("المراجعة القادمة: " + (if (nextDue == Long.MAX_VALUE) "لا توجد مراجعات مجدولة" else fmtDate(nextDue)),
+                    fontSize = 15.sp, fontWeight = FontWeight.Bold, color = if (nextDue == Long.MAX_VALUE) TextDark else pal.miss)
+                sortedDues.groupBy { it.name }.entries.take(3).forEach { (_, list) ->
+                    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(list.first().name + " : " + list.joinToString("، ") { it.sub },
+                            fontSize = 13.sp, color = pal.miss, maxLines = 3, modifier = Modifier.weight(1f))
                         Spacer(Modifier.width(8.dp))
-                        Text(actLabel, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = actText)
-                    }
-                }
-            }
-            run {
-                val rows = mine.map { e -> Triple((e.key / 100000L).toInt(), (e.key % 100000L).toInt(), e.value) }
-                    .filter { it.third.overdue(today) }.sortedBy { it.third.nextRev() }
-                val late = rows.count { dayStart(it.third.nextRev()) < today }
-                Surface(color = CardBg, modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp).clickable { st.go(Scr.Schedule) },
-                    shape = RoundedCornerShape(8.dp), shadowElevation = 1.dp) {
-                    Column(Modifier.padding(12.dp)) {
-                        Text("مراجعات اليوم: " + (if (rows.isEmpty()) "لا يوجد" else num(rows.size)) + (if (late > 0) " (منها " + num(late) + " متأخرة)" else ""),
-                            fontSize = 15.sp, fontWeight = FontWeight.Bold, color = pal.miss)
-                        rows.take(3).forEach { (vol, pg, r) ->
-                            val isLate = dayStart(r.nextRev()) < today
-                            Text((if (isLate) "⚠ " else "") + Books.nameOf(ctx, vol) + " · صفحة " + num(pg) + " · " + fmtDate(r.nextRev()),
-                                fontSize = 13.sp, color = pal.miss, modifier = Modifier.padding(top = 4.dp))
-                        }
-                    }
-                }
-            }
-            run {
-                val dueEntries = if (nextDue == null) emptyList() else mine.filter { it.value.nextRev() == nextDue }
-                Surface(color = CardBg, modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), shape = RoundedCornerShape(8.dp), shadowElevation = 1.dp) {
-                    Column(Modifier.padding(12.dp)) {
-                        Text("المراجعة القادمة: " + (nextDue?.let { fmtDate(it) } ?: "لا توجد مراجعات مجدولة"),
-                            fontSize = 15.sp, fontWeight = FontWeight.Bold,
-                            color = if (nextDue == null) TextDark else pal.miss)
-                        dueEntries.groupBy { (it.key / 100000L).toInt() }.forEach { (vol, list) ->
-                            val pages = list.map { (it.key % 100000L).toInt() }.sorted()
-                            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text(Books.nameOf(ctx, vol) + " : الصفحات " + pages.joinToString(", ") { num(it) },
-                                    fontSize = 13.sp, color = pal.miss, maxLines = 3, modifier = Modifier.weight(1f))
-                                Spacer(Modifier.width(8.dp))
-                                Button(onClick = { st.preSel = pages.toSet(); st.vol = vol; st.go(Scr.BookPages) },
-                                    colors = ButtonDefaults.buttonColors(containerColor = pal.miss),
-                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)) { Text("مراجعة", fontSize = 13.sp) }
-                            }
-                        }
+                        Button(onClick = { list.first().open() }, colors = ButtonDefaults.buttonColors(containerColor = pal.miss),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)) { Text("مراجعة", fontSize = 13.sp) }
                     }
                 }
             }
         }
+
+        // كارت من الراوي: مجموع إجاباتك في الكتب الثلاثة معًا، لا كتاب واحد
+        RawiScoreCard(st)
         Spacer(Modifier.height(16.dp))
     }
 }
@@ -806,19 +887,21 @@ fun Donut(green: Int, red: Int, grey: Int, pal: Pal, total: Int, dia: Int = 280,
         // النسبة تتوسّط الدونات هندسيًا، والمجموع يُرسم تحتها بإزاحة مطلقة فلا يزحزحها.
         Text("${num(pctGreen)} %", fontSize = if (dia <= 200) 22.sp else 30.sp, fontWeight = FontWeight.Bold, color = pal.mem)
         Text("\u202A" + num(green + red) + " / " + num(total) + "\u202C",
-            fontSize = if (dia <= 200) 10.sp else 12.sp, color = SubText,
+            fontSize = if (dia <= 200) 11.sp else 13.sp, color = SubText,
             modifier = Modifier.align(Alignment.Center).offset(y = if (dia <= 200) 18.dp else 25.dp))
     }
 }
 
 @Composable
 fun LegendRow(color: Color, label: String, count: Int, textColor: Color, countColor: Color = SubText, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable { onClick() }.padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().clickable { onClick() }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(16.dp).background(color, RoundedCornerShape(3.dp)))
         Spacer(Modifier.width(8.dp))
-        Column {
-            Text(label, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = textColor, maxLines = 1, softWrap = false)
-            Text(num(count) + " صفحة", fontSize = 11.sp, color = countColor)
+        Column(Modifier.weight(1f)) {
+            // الاسم بلونه وبحجم مقروء، في سطر واحد لا يلتفّ
+            Text(label, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = textColor,
+                maxLines = 1, softWrap = false)
+            Text(num(count) + " صفحة", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = countColor, maxLines = 1)
         }
     }
 }
@@ -829,7 +912,7 @@ fun PageLine(vol: Int, page: Int, info: String, late: Boolean, textColor: Color,
         Text((if (late) "⚠ " else "") + "المجلد " + num(vol) + " · صفحة " + num(page),
             fontSize = 14.sp, fontWeight = FontWeight.Bold, color = textColor)
         Spacer(Modifier.weight(1f))
-        Text(info, fontSize = 12.sp, color = SubText)
+        Text(info, fontSize = 13.sp, color = SubText)
     }
 }
 
@@ -853,13 +936,56 @@ fun StateListScreen(st: AppState, data: Map<Long, PageRec>, today: Long, mode: I
             out
         }
     }
-    AppBar(title + " · " + num(rows.size) + " صفحة", onBack = onBack)
-    if (rows.isEmpty()) {
+    val rpL = remember { ReaderPrefs(ctx) }
+    val unitL = st.store.unit
+    val bdataL = remember(st.tick) { st.store.bookSnapshot() }
+    val bookList = remember(mode, st.tick, today) {
+        RawiCatalog.books.flatMap { bk ->
+            bookRows(QuizData.forBook(ctx, bk.v), bk.v, unitL, rpL.perPage, bdataL, today)
+                .filter { r ->
+                    val rec = r.rec
+                    when (mode) {
+                        0 -> rec != null && !rec.overdue(today)
+                        1 -> rec != null && rec.overdue(today)
+                        else -> rec == null
+                    }
+                }.map { bk to it }
+        }
+    }
+    val totalRows = rows.size + bookList.size
+    AppBar(title + " · " + num(totalRows), onBack = onBack)
+    if (totalRows == 0) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text("لا توجد صفحات", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = SubText)
+            Text("لا توجد صفحات", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = SubText)
         }
     } else {
         LazyColumn(Modifier.fillMaxSize().navigationBarsPadding()) {
+            if (bookList.isNotEmpty()) {
+                item { SectionHeader("الكتب الثلاثة") }
+                items(count = bookList.size) { i ->
+                    val (bk, br) = bookList[i]
+                    Surface(color = CardBg, modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp), shape = RoundedCornerShape(8.dp)) {
+                        Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                            .clickable { st.readerBook = bk.v; st.readerHadith = br.hadiths.firstOrNull() ?: 0; st.go(Scr.BookRead) },
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(bk.name + " · " + br.label, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = TextDark)
+                                Text(br.sub, fontSize = 12.sp, color = SubText, modifier = Modifier.padding(top = 2.dp))
+                            }
+                            Text(
+                                when {
+                                    br.rec == null -> "غير محفوظ"
+                                    br.rec.overdue(today) -> "مستحق: " + fmtDate(br.rec.nextRev())
+                                    br.rec.finished -> "المراجعة منتهية"
+                                    else -> "المراجعة: " + fmtDate(br.rec.nextRev())
+                                },
+                                fontSize = 11.sp, color = if (br.rec == null) SubText else pal.miss
+                            )
+                        }
+                    }
+                }
+            }
+            if (rows.isNotEmpty()) item { SectionHeader("مجلداتك") }
             items(count = rows.size) { i ->
                 val r = rows[i]
                 Surface(color = CardBg, modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp), shape = RoundedCornerShape(8.dp)) {
@@ -900,41 +1026,92 @@ fun StateListScreen(st: AppState, data: Map<Long, PageRec>, today: Long, mode: I
 // ---------- picker ----------
 @Composable
 fun PickerScreen(st: AppState, data: Map<Long, PageRec>, today: Long, onBack: () -> Unit, onOpen: (Int) -> Unit, onSearch: () -> Unit) {
+    val ctx = LocalContext.current
     val pal = LocalPal.current
-    AppBar("تسجيل الحفظ أو المراجعة", onBack = onBack, onSearch = onSearch)
-    Column(Modifier.fillMaxSize()) {
-        val ctx = LocalContext.current
-        val mine = remember(st.tick) { Books.list(ctx) }
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            mine.forEach { b ->
-                Surface(color = CardBg, shape = RoundedCornerShape(16.dp), shadowElevation = 1.dp,
-                    modifier = Modifier.clickable { st.vol = b.id; st.go(Scr.BookPages) }) {
-                    Text(b.name + " · " + num(b.pages) + " صفحة", fontSize = 12.sp, color = TextDark,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
+    val rp = remember { ReaderPrefs(ctx) }
+    val unit = st.store.unit
+    val bdata = remember(st.tick) { st.store.bookSnapshot() }
+    val books = remember(st.tick) { Books.list(ctx) }
+    AppBar("تسجيل حفظ أو مراجعة", onBack = onBack, icon = Icons.Default.Check, iconTint = Color(ColMemDef))
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 8.dp)) {
+        Text("حالة حفظك في الكتب الثلاثة وفي مجلداتك: الأخضر محفوظ، والأحمر يحتاج مراجعة، والرمادي لم يُسجَّل.",
+            fontSize = 13.sp, color = SubText, lineHeight = 19.sp, modifier = Modifier.padding(bottom = 6.dp))
+        SectionHeader("الكتب الثلاثة")
+        RawiCatalog.books.forEach { bk ->
+            val rows = remember(bk.v, unit, st.tick) { bookRows(QuizData.forBook(ctx, bk.v), bk.v, unit, rp.perPage, bdata, today) }
+            val g = rows.count { it.rec != null && !it.rec.overdue(today) }
+            val r = rows.count { it.rec != null && it.rec.overdue(today) }
+            val n = rows.count { it.rec == null }
+            Surface(color = CardBg, shape = RoundedCornerShape(10.dp), shadowElevation = 1.dp,
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable { st.readerBook = bk.v; st.go(Scr.BookRecord) }) {
+                Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(bk.name, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = TextDark, modifier = Modifier.weight(1f))
+                        Text(if (unit == "page") num(rows.size) + " صفحة" else num(rows.size) + " حديثًا", fontSize = 12.sp, color = SubText)
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    StateBar(g = g, r = r, n = n, height = 14)
+                    Spacer(Modifier.height(5.dp))
+                    Row {
+                        Text("محفوظ " + num(g), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = pal.mem)
+                        Text(" · ", fontSize = 12.sp, color = SubText)
+                        Text("يحتاج مراجعة " + num(r), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = pal.miss)
+                        Text(" · ", fontSize = 12.sp, color = SubText)
+                        Text("غير محفوظ " + num(n), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = pal.none)
+                    }
                 }
             }
-            Surface(color = CardBg, shape = RoundedCornerShape(16.dp), shadowElevation = 1.dp,
-                modifier = Modifier.clickable { st.go(Scr.Books) }) {
-                Text("+ مجلد", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = tint(Color(0xFF00695C)),
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
-            }
         }
-        // الشبكة متوسّطة أفقيًا ورأسيًا: عرضها نسبة من عرض الشاشة (٨٦٪) بسقف ٣٨٠dp،
-        // وارتفاعها محسوب من ٤ صفوف مربّعة، والكونتينر بيوسّطها في الوسط بالظبط.
-        BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            val gridW = minOf(maxWidth * 0.86f, 380.dp)
-            val cell = (gridW - 12.dp) / 3
-            val gridH = minOf(cell * 4 + 18.dp, maxHeight)
-            LazyVerticalGrid(columns = GridCells.Fixed(3), contentPadding = PaddingValues(0.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.width(gridW).height(gridH)) {
-                items(Seed.volumes) { v ->
-                    val (g, o, n) = volStats(v, data, today)
-                    VolumeTile(v, g, o, n, pal, data, today) { onOpen(v.num) }
+        Spacer(Modifier.height(4.dp))
+        SectionHeader("مجلداتك")
+        if (books.isEmpty()) {
+            Surface(color = CardBg, shape = RoundedCornerShape(10.dp), shadowElevation = 1.dp, modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("مفيش مجلدات من عندك لسه", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = TextDark)
+                    Text("الكتب الثلاثة فوق شغالة من غير ما تضيف حاجة. لو عندك ملف، اضغط «إضافة مجلد».",
+                        fontSize = 13.sp, color = SubText, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
+                    Spacer(Modifier.height(10.dp))
+                    Button(onClick = { st.addBook = true; st.go(Scr.Books) },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(ColMemDef))) { Text("إضافة مجلد", fontSize = 14.sp) }
                 }
             }
+        } else {
+            books.forEach { bk ->
+                var g = 0; var r = 0; var bl = 0
+                for (pg in 1..bk.pages) {
+                    val rec = data[pkey(bk.id, pg)]
+                    when {
+                        rec == null -> bl++
+                        rec.overdue(today) -> r++
+                        else -> g++
+                    }
+                }
+                Surface(color = CardBg, shape = RoundedCornerShape(10.dp), shadowElevation = 1.dp,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable { st.vol = bk.id; st.jumpPage = -1; st.go(Scr.BookPages) }) {
+                    Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(bk.name, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = TextDark, modifier = Modifier.weight(1f))
+                            Text(num(bk.pages) + " صفحة", fontSize = 12.sp, color = SubText)
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Row {
+                            Text("محفوظ " + num(g), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = pal.mem)
+                            Text(" · ", fontSize = 12.sp, color = SubText)
+                            Text("يحتاج مراجعة " + num(r), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = pal.miss)
+                            Text(" · ", fontSize = 12.sp, color = SubText)
+                            Text("غير محفوظ " + num(bl), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = pal.none)
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(onClick = { st.addBook = true; st.go(Scr.Books) }, modifier = Modifier.fillMaxWidth().height(44.dp)) {
+                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("إضافة مجلد", fontSize = 14.sp, color = TextDark)
+            }
         }
+        Spacer(Modifier.height(16.dp))
     }
 }
 
@@ -1007,7 +1184,7 @@ fun SearchDialog(st: AppState, data: Map<Long, PageRec>, onOpen: (Int) -> Unit, 
                         val r = results[i]
                         Column(Modifier.fillMaxWidth().clickable { onOpen(r.first) }.padding(vertical = 8.dp)) {
                             Text(r.second, fontSize = 15.sp)
-                            Text("المجلد ${num(r.first)} · ص ${num(r.third)}", fontSize = 12.sp, color = SubText)
+                            Text("المجلد ${num(r.first)} · ص ${num(r.third)}", fontSize = 13.sp, color = SubText)
                         }
                     }
                 }
@@ -1042,7 +1219,7 @@ fun VolumeScreen(st: AppState, data: Map<Long, PageRec>, today: Long, volNum: In
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(v.title, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                        Text("${v.sub} · ${num(v.pages)} صفحة · ${num(v.books.size)} كتابًا", fontSize = 12.sp, color = SubText)
+                        Text("${v.sub} · ${num(v.pages)} صفحة · ${num(v.books.size)} كتابًا", fontSize = 13.sp, color = SubText)
                     }
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, contentDescription = "خيارات", tint = TextDark) }
@@ -1058,7 +1235,7 @@ fun VolumeScreen(st: AppState, data: Map<Long, PageRec>, today: Long, volNum: In
                 if (fromDue && selected.isNotEmpty()) Text("الصفحات المستحقة محدَّدة — راجعها ثم اضغط «مراجعة» تحت",
                     fontSize = 12.sp, color = pal.miss, modifier = Modifier.padding(bottom = 3.dp))
                 if (selected.isNotEmpty()) Text("محدَّد: ${num(selected.size)} صفحة", fontSize = 13.sp, color = tint(Color(0xFF1565C0)))
-                else Text("اضغط مطوّلًا على صفحة ثم اسحب لتحديد عدة صفحات", fontSize = 11.sp, color = SubText)
+                else Text("اضغط مطوّلًا على صفحة ثم اسحب لتحديد عدة صفحات", fontSize = 12.sp, color = SubText)
             }
         }
         LazyColumn(Modifier.weight(1f).pointerInput(volNum) {
@@ -1145,12 +1322,12 @@ fun VolumeScreen(st: AppState, data: Map<Long, PageRec>, today: Long, volNum: In
                     }
                     if (selIv == null) {
                         Spacer(Modifier.width(6.dp))
-                        Text("(الافتراضي)", fontSize = 11.sp, color = SubText)
+                        Text("(الافتراضي)", fontSize = 12.sp, color = SubText)
                     }
                     Spacer(Modifier.weight(1f))
                     // سطر للعنوان وسطر للتاريخ كاملًا، بلا لفّ داخل التاريخ، والاثنان Bold.
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("تاريخ التسجيل:", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = SubText,
+                        Text("تاريخ التسجيل:", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = SubText,
                             maxLines = 1, softWrap = false)
                         Text(lastReg?.let { fmtDate(it) } ?: "—", fontSize = 12.sp, fontWeight = FontWeight.Bold,
                             color = SubText, maxLines = 1, softWrap = false)
@@ -1192,7 +1369,27 @@ fun ScheduleScreen(st: AppState, data: Map<Long, PageRec>, today: Long, onBack: 
             }
         }
         .sortedWith(compareBy({ dayStart(it.third.nextRev()) }, { it.first }, { it.second }))
-    AppBar("جدول المراجعة", onBack = onBack)
+    val rpS = remember { ReaderPrefs(ctx) }
+    val unitS = st.store.unit
+    val bdataS = remember(st.tick) { st.store.bookSnapshot() }
+    val bookDue = remember(tab, st.tick, today) {
+        val out = ArrayList<Triple<Int, Long, Int>>()
+        RawiCatalog.books.forEach { bk ->
+            val recs = bookRows(QuizData.forBook(ctx, bk.v), bk.v, unitS, rpS.perPage, bdataS, today)
+                .mapNotNull { it.rec }.filter { !it.finished }
+            recs.groupBy { dayStart(it.nextRev()) }.forEach { (day, l) ->
+                val keep = when (tab) {
+                    0 -> day <= today
+                    1 -> day == tomorrow
+                    2 -> day > tomorrow && day <= weekEnd
+                    else -> true
+                }
+                if (keep) out.add(Triple(bk.v, day, l.size))
+            }
+        }
+        out.sortedBy { it.second }
+    }
+    AppBar("جدول المراجعة", onBack = onBack, icon = Icons.Default.DateRange)
     Column(Modifier.fillMaxSize()) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), horizontalArrangement = Arrangement.Center) {
         listOf("اليوم", "بكرة", "هذا الأسبوع", "الكل").forEachIndexed { i, label ->
@@ -1205,13 +1402,13 @@ fun ScheduleScreen(st: AppState, data: Map<Long, PageRec>, today: Long, onBack: 
         }
     }
     HorizontalDivider(color = LineCol)
-    if (rows.isEmpty()) {
+    if (rows.isEmpty() && bookDue.isEmpty()) {
         Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(Icons.Default.CheckCircle, contentDescription = null, tint = pal.miss, modifier = Modifier.size(56.dp))
                 Spacer(Modifier.height(10.dp))
                 Text("لا توجد مراجعات مستحقة", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = pal.miss)
-                Text("سجّل حفظك أولًا من «تسجيل الحفظ أو المراجعة»", fontSize = 13.sp, color = SubText)
+                Text("سجّل حفظك أولًا من «تسجيل الحفظ أو المراجعة»", fontSize = 14.sp, color = SubText)
             }
         }
     } else {
@@ -1241,6 +1438,26 @@ fun ScheduleScreen(st: AppState, data: Map<Long, PageRec>, today: Long, onBack: 
                     }
                 }
             }
+            if (bookDue.isNotEmpty()) {
+                item { SectionHeader("الكتب الثلاثة") }
+                items(count = bookDue.size) { i ->
+                    val (bv, day, cnt) = bookDue[i]
+                    val isLate = day < today
+                    Surface(color = CardBg, modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 5.dp), shape = RoundedCornerShape(8.dp)) {
+                        Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text((if (isLate) "⚠ " else "") + RawiCatalog.nameOf(bv) + " · " + num(cnt) + (if (unitS == "page") " صفحة" else " حديثًا"),
+                                    fontSize = 13.sp, color = pal.miss, fontWeight = FontWeight.Bold)
+                                Text(fmtDate(day), fontSize = 12.sp, color = SubText, modifier = Modifier.padding(top = 2.dp))
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Button(onClick = { st.readerBook = bv; st.go(Scr.BookRecord) },
+                                colors = ButtonDefaults.buttonColors(containerColor = pal.miss),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)) { Text("مراجعة", fontSize = 13.sp) }
+                        }
+                    }
+                }
+            }
         }
     }
     }
@@ -1254,24 +1471,44 @@ fun EstimatorScreen(st: AppState, data: Map<Long, PageRec>, today: Long, onBack:
     var perDay by remember { mutableStateOf(1) }
     var unitIdx by remember { mutableStateOf(0) }   // 0 يوم · 1 أسبوع · 2 شهر
     var includeMem by remember { mutableStateOf(false) }
+    var scope by remember { mutableStateOf(ScopeSel()) }
+    var scopeDlg by remember { mutableStateOf(false) }
     val unit = listOf("يوم", "أسبوع", "شهر")[unitIdx]
-    val total = Books.totalPages(LocalContext.current)
+    val ctxE = LocalContext.current
+    val rpE = remember { ReaderPrefs(ctxE) }
+    val bookUnit = st.store.unit
+    val bdata = remember(st.tick) { st.store.bookSnapshot() }
+    var bookUnitsTotal = 0
+    var bookUnitsDone = 0
+    RawiCatalog.books.forEach { b ->
+        val pool = remember(b.v) { QuizData.forBook(ctxE, b.v) }
+        val rows = remember(b.v, bookUnit, st.tick, scope) {
+            bookRows(pool, b.v, bookUnit, rpE.perPage, bdata, today)
+                .filter { row -> row.hadiths.any { n -> pool.firstOrNull { it.n == n }?.let { h -> scope.allows(b.v, h.k, h.b) } ?: false } }
+        }
+        bookUnitsTotal += rows.size
+        bookUnitsDone += rows.count { it.rec != null }
+    }
+    val total = Books.totalPages(ctxE) + bookUnitsTotal
     if (total == 0) {
-        AppBar("تقدير تاريخ الختم", onBack = onBack)
+        AppBar("تقدير تاريخ الختم", onBack = onBack, icon = Icons.Default.CalendarMonth)
         Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("أضف مجلدًا أولًا", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = TextDark)
                 Spacer(Modifier.height(6.dp))
-                Text("تقدير تاريخ الختم بيحتاج مجلداتك وصفحاتها.", fontSize = 13.sp, color = SubText, textAlign = TextAlign.Center)
+                Text("تقدير تاريخ الختم بيحتاج مجلداتك وصفحاتها.", fontSize = 14.sp, color = SubText, textAlign = TextAlign.Center)
             }
         }
         return
     }
-    val memorized = data.size
+    val memorized = data.size + bookUnitsDone
     val remaining = if (includeMem) total else (total - memorized).coerceAtLeast(0)
-    val perWeek = if (unitIdx == 1) perDay * 7 else if (unitIdx == 2) perDay * 30 else perDay
-    val days = if (perWeek <= 0) 0 else ((remaining.toDouble() / perWeek) * 7).toInt()
+    // المعدّل يُحوَّل إلى وحدة في اليوم مرة واحدة، ثم الأيام = الباقي ÷ معدّل اليوم.
+    // (قبل كده كان بيضرب في ٧ في كل الحالات، فمعدّل صفحة في اليوم كان بيتحسب ١٥٣٣ يومًا لـ٢١٩ صفحة.)
+    val perDayExact = when (unitIdx) { 1 -> perDay / 7.0; 2 -> perDay / 30.0; else -> perDay.toDouble() }
+    val days = if (perDayExact <= 0.0) 0 else kotlin.math.ceil(remaining / perDayExact).toInt()
     val endDate = today + days * 86400000L
+    val unitWord = if (bookUnit == "page") "صفحة" else "حديث"
     val pct = if (total == 0) 0 else memorized * 100 / total
     AppBar("تقدير تاريخ الختم", onBack = onBack)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
@@ -1280,20 +1517,33 @@ fun EstimatorScreen(st: AppState, data: Map<Long, PageRec>, today: Long, onBack:
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
                     WheelPicker(1, 30, perDay) { perDay = it }
                     Column(Modifier.padding(horizontal = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("صفحة", fontSize = 15.sp, color = SubText)
-                        Text("في", fontSize = 15.sp, color = SubText)
+                        Text(unitWord, fontSize = 14.sp, color = SubText)
+                        Text("في", fontSize = 14.sp, color = SubText)
                     }
                     WheelText(listOf("يوم", "أسبوع", "شهر"), unitIdx) { unitIdx = it }
                 }
                 HorizontalDivider(color = lineCol)
-                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("النطاق", fontSize = 15.sp, modifier = Modifier.weight(1f))
-                    listOf(false to "الباقي", true to "المجلد كاملًا").forEach { (v, label) ->
+                // النطاق: اختيار صريح بنفس مكوّن شاشة التسجيل
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp)).background(pal.line.copy(alpha = 0.35f))
+                    .clickable { scopeDlg = true }.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.List, contentDescription = null, tint = pal.mem, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("نطاق التقدير", fontSize = 11.sp, color = SubText)
+                        Text(scope.summary(RawiCatalog.books.map { it.v to it.name }) { v -> RawiSections.of(ctxE, v) },
+                            fontSize = 13.sp, fontWeight = FontWeight.Bold, color = TextDark, maxLines = 2)
+                    }
+                    Text("تغيير", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = pal.mem)
+                }
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("العمل المتبقي", fontSize = 13.sp, color = SubText, modifier = Modifier.weight(1f))
+                    listOf(false to "الباقي من النطاق", true to "النطاق كاملًا").forEach { (v, label) ->
                         val sel = includeMem == v
                         Box(Modifier.padding(start = 8.dp).clip(RoundedCornerShape(14.dp))
                             .background(if (sel) pal.mem else RowBg)
-                            .clickable { includeMem = v }.padding(horizontal = 12.dp, vertical = 6.dp)) {
-                            Text(label, fontSize = 13.sp, color = if (sel) Color.White else TextDark)
+                            .clickable { includeMem = v }.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                            Text(label, fontSize = 12.sp, color = if (sel) Color.White else TextDark)
                         }
                     }
                 }
@@ -1314,17 +1564,30 @@ fun EstimatorScreen(st: AppState, data: Map<Long, PageRec>, today: Long, onBack:
                     }
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text("${num(pct)} %", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = pal.mem)
-                        Text("محفوظ", fontSize = 13.sp, color = SubText)
+                        Text("محفوظ", fontSize = 14.sp, color = SubText)
                     }
                 }
                 Spacer(Modifier.height(14.dp))
                 Text("تاريخ الختم المتوقع", fontSize = 14.sp, color = SubText)
                 Text(fmtDate(endDate), fontSize = 24.sp, fontWeight = FontWeight.Bold, color = pal.mem)
-                Text("${num(days)} يومًا · ${num(remaining)} صفحة متبقية", fontSize = 13.sp, color = TextDark)
-                Text("بمعدل ${num(perDay)} صفحة في ${unit}", fontSize = 13.sp, color = SubText)
+                Text("${num(days)} يومًا · ${num(remaining)} " + unitWord + " متبقية", fontSize = 14.sp, color = TextDark)
+                Text("بمعدل ${num(perDay)} " + unitWord + " في ${unit}", fontSize = 14.sp, color = SubText)
+                if (Books.totalPages(ctxE) > 0) {
+                    Text("منها " + num(Books.totalPages(ctxE)) + " صفحة في مجلداتك", fontSize = 13.sp, color = SubText)
+                }
             }
         }
         Spacer(Modifier.height(20.dp))
+    }
+    if (scopeDlg) {
+        ScopeDialog(
+            title = "نطاق التقدير",
+            books = RawiCatalog.books.map { it.v to it.name },
+            sectionsOf = { v -> RawiSections.of(ctxE, v) },
+            sel = scope,
+            onApply = { scope = it; scopeDlg = false },
+            onDismiss = { scopeDlg = false }
+        )
     }
 }
 
@@ -1399,14 +1662,14 @@ fun IntervalDialog(current: Int?, dflt: Int, onPick: (Int?) -> Unit, onDismiss: 
     AlertDialog(onDismissRequest = onDismiss, title = { Text("مدة المراجعة") },
         text = {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("دورية المراجعة بالأيام", fontSize = 13.sp, color = SubText)
+                Text("دورية المراجعة بالأيام", fontSize = 14.sp, color = SubText)
                 Spacer(Modifier.height(6.dp))
                 WheelPicker(0, 90, start) { v = it }
                 Spacer(Modifier.height(6.dp))
                 Text(ivLabel(v), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = pal.miss)
                 if (v == 0) {
                     Spacer(Modifier.height(4.dp))
-                    Text("لا مراجعة قادمة لهذه الصفحات — تبقى محفوظة ولا تدخل الجدول", fontSize = 11.sp, color = SubText, textAlign = TextAlign.Center)
+                    Text("لا مراجعة قادمة لهذه الصفحات — تبقى محفوظة ولا تدخل الجدول", fontSize = 12.sp, color = SubText, textAlign = TextAlign.Center)
                 }
                 if (current != null) {
                     Spacer(Modifier.height(8.dp))
@@ -1456,7 +1719,7 @@ fun FilesScreen(st: AppState, onBack: () -> Unit) {
             st.bump()
         }
     }
-    AppBar("الملفات", onBack = onBack)
+    AppBar("الملفات", onBack = onBack, icon = Icons.Default.FolderOpen)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 22.dp)) {
 
         if (Features.VOLUME_IMPORT) {
@@ -1471,7 +1734,7 @@ fun FilesScreen(st: AppState, onBack: () -> Unit) {
                     Text("تحميل الملفات", fontSize = 15.sp, fontWeight = FontWeight.Bold)
                 }
                 Spacer(Modifier.width(12.dp))
-                Text("وورد و PDF لكل مجلد", fontSize = 13.sp, fontFamily = kufi, color = SubText, modifier = Modifier.weight(1f))
+                Text("وورد و PDF لكل مجلد", fontSize = 14.sp, fontFamily = kufi, color = SubText, modifier = Modifier.weight(1f))
             }
         }
 
@@ -1483,7 +1746,7 @@ fun FilesScreen(st: AppState, onBack: () -> Unit) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.Folder, contentDescription = null, tint = tint(Color(0xFF00695C)), modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("مكان الفولدر الحالي:", fontSize = 13.sp, fontFamily = kufi, color = SubText)
+                    Text("مكان الفولدر الحالي:", fontSize = 14.sp, fontFamily = kufi, color = SubText)
                     Spacer(Modifier.width(6.dp))
                     Text(treeLabel, fontSize = 13.sp, fontFamily = kufi, fontWeight = FontWeight.Bold, color = TextDark, modifier = Modifier.weight(1f))
                 }
@@ -1519,9 +1782,9 @@ fun FilesScreen(st: AppState, onBack: () -> Unit) {
                 }
                 Spacer(Modifier.height(10.dp))
                 Text(if (st.store.lastBackupDay.isBlank()) "آخر نسخة: لا توجد بعد" else "آخر نسخة: " + st.store.lastBackupDay,
-                    fontSize = 12.sp, color = SubText)
+                    fontSize = 13.sp, color = SubText)
                 Text("نسخة تلقائية كل يوم الساعة " + hhmm12(BackupScheduler.HOUR) + "، ويُحتفظ بآخر " + num(Backup.KEEP) + " نسخ.",
-                    fontSize = 12.sp, color = SubText, modifier = Modifier.padding(top = 2.dp))
+                    fontSize = 13.sp, color = SubText, modifier = Modifier.padding(top = 2.dp))
             }
         }
         msg?.let { Text(it, fontSize = 13.sp, color = pal.mem, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) }
@@ -1536,7 +1799,7 @@ fun FilesScreen(st: AppState, onBack: () -> Unit) {
                     Text("تصفير كل بيانات المتابعة", fontSize = 15.sp, fontWeight = FontWeight.Bold)
                 }
                 Text("يمسح كل ما سجّلته من حفظ ومراجعة، ولا يمسّ موضع القراءة ولا العلامات.",
-                    fontSize = 12.sp, color = SubText, modifier = Modifier.padding(top = 8.dp))
+                    fontSize = 13.sp, color = SubText, modifier = Modifier.padding(top = 8.dp))
             }
         }
     }
@@ -1567,7 +1830,10 @@ fun SettingsScreenBody(st: AppState, onBack: () -> Unit) {
     var themeDlg by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
     var impDlg by remember { mutableStateOf(false) }
-    AppBar("إعدادات", onBack = onBack, kufiTitle = true)
+    var contactDlg by remember { mutableStateOf(false) }
+    var sourcesDlg by remember { mutableStateOf(false) }
+    var unitDlg by remember { mutableStateOf(false) }
+    AppBar("إعدادات", onBack = onBack, kufiTitle = true, icon = Icons.Default.Settings)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         SectionHeader("الملف الشخصي")
         SettingRow("اسم المستخدم", if (st.store.userName.isBlank()) "لم يُحدَّد" else st.store.userName, onClick = { nameDlg = true }, icon = Icons.Default.Person, iconTint = tint(Color(0xFF455A64)))
@@ -1575,6 +1841,7 @@ fun SettingsScreenBody(st: AppState, onBack: () -> Unit) {
         SectionHeader("إعدادات")
         SettingRow("نمط التسجيل", st.store.mode, onClick = { modeDlg = true }, icon = Icons.Default.Edit, iconTint = tint(Color(0xFF00695C)))
         SettingRow("مدة المراجعة", ivLabel(st.store.defaultInterval), onClick = { ivDlg = true }, icon = Icons.Default.DateRange, iconTint = tint(Color(0xFF1565C0)))
+        SettingRow("وحدة الحفظ", if (st.store.unit == "page") "الصفحة" else "الحديث", onClick = { unitDlg = true }, icon = Icons.Default.MenuBook, iconTint = tint(Color(0xFF00695C)))
         SettingRow("سطور صفحة الوورد", num(Books.linesPerPage(ctx)) + " سطر", onClick = {
             val presets = listOf(15, 20, 25, 30, 35, 40, 50)
             val i = presets.indexOf(Books.linesPerPage(ctx))
@@ -1621,6 +1888,15 @@ fun SettingsScreenBody(st: AppState, onBack: () -> Unit) {
         SettingRow("خلفية الليلي", NightBgNames[st.store.bgNight.coerceIn(0, NightBgNames.size - 1)], icon = Icons.Default.NightsStay, iconTint = tint(Color(0xFF283593)),
             trailing = { BgDots(NightBgs, st.store.bgNight) { st.store.bgNight = it; st.bump() } })
 
+        SettingRow("حجم خط التطبيق", num(st.store.appFontScale) + "٪", onClick = {
+            val steps = listOf(85, 100, 110, 120, 130, 140)
+            val i = steps.indexOf(st.store.appFontScale)
+            st.store.appFontScale = steps[if (i < 0) 1 else (i + 1) % steps.size]
+            st.bump()
+        }, icon = Icons.Default.FormatSize, iconTint = tint(Color(0xFF00695C)))
+        SettingRow("لون خط التطبيق", when (st.store.appInk) { 1 -> "بني"; 2 -> "أزرق"; 3 -> "أخضر"; else -> "أسود" }, onClick = {
+            st.store.appInk = (st.store.appInk + 1) % 4; st.bump()
+        }, icon = Icons.Default.Palette, iconTint = tint(Color(0xFF5D4037)))
         SectionHeader("تعديل الألوان")
         SettingRow("لون المحفوظ", icon = Icons.Default.Palette, iconTint = tint(Color(ColMemDef)), trailing = { ColorDot(pal.mem) { colorTarget = 1 } })
         SettingRow("لون يحتاج مراجعة", icon = Icons.Default.Palette, iconTint = tint(Color(ColMissDef)), trailing = { ColorDot(pal.miss) { colorTarget = 2 } })
@@ -1629,8 +1905,23 @@ fun SettingsScreenBody(st: AppState, onBack: () -> Unit) {
         SectionHeader("عرض ملف الوورد")
         WordStyleSettingRow()
 
+        SectionHeader("المزيد")
+        SettingRow("فضل حفظ السنة", onClick = { st.go(Scr.Merits) },
+            icon = Icons.Default.MenuBook, iconTint = tint(Color(0xFF5D4037)))
+        SettingRow("الملفات والنسخ الاحتياطي", "استيراد، نسخة احتياطية، استرجاع", onClick = { st.go(Scr.Files) },
+            icon = Icons.Default.Folder, iconTint = tint(Color(0xFF00695C)))
+        SettingRow("تقييم البرنامج", "افتح صفحة المتجر", onClick = {
+            val i = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("market://details?id=com.hazem.rafiqalsunnah"))
+            runCatching { ctx.startActivity(i) }.onFailure {
+                ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://play.google.com/store/apps/details?id=com.hazem.rafiqalsunnah")))
+            }
+        }, icon = Icons.Default.Star, iconTint = tint(Color(0xFFF9A825)))
         SectionHeader("حول التطبيق")
         SettingRow("إصدار التطبيق", "${BuildConfig.VERSION_NAME} (${num(BuildConfig.VERSION_CODE)})", icon = Icons.Default.Info, iconTint = tint(Color(0xFF5D4037)))
+        SettingRow("التواصل مع المطور", "واتساب · البريد", onClick = { contactDlg = true },
+            icon = Icons.Default.Email, iconTint = tint(Color(0xFF1565C0)))
+        SettingRow("المصادر والرخص", onClick = { sourcesDlg = true },
+            icon = Icons.Default.MenuBook, iconTint = tint(Color(0xFF6D4C41)))
         if (BuildConfig.SELF_UPDATE) {
             var checkMsg by remember { mutableStateOf<String?>(null) }
             var checking by remember { mutableStateOf(false) }
@@ -1652,7 +1943,7 @@ fun SettingsScreenBody(st: AppState, onBack: () -> Unit) {
                 }
             }, icon = Icons.Default.Update, iconTint = tint(Color(0xFF2E7D32)))
             val cm = checkMsg
-            if (cm != null) Text(cm, fontSize = 12.sp, color = SubText, modifier = Modifier.padding(horizontal = 18.dp, vertical = 2.dp))
+            if (cm != null) Text(cm, fontSize = 13.sp, color = SubText, modifier = Modifier.padding(horizontal = 18.dp, vertical = 2.dp))
             if (showUpd) UpdateChecker()
         }
         Spacer(Modifier.height(20.dp))
@@ -1672,6 +1963,68 @@ fun SettingsScreenBody(st: AppState, onBack: () -> Unit) {
                 }
             },
             confirmButton = { TextButton(onClick = { themeDlg = false }) { Text("إغلاق") } })
+    }
+    if (unitDlg) {
+        AlertDialog(onDismissRequest = { unitDlg = false }, title = { Text("وحدة الحفظ", fontFamily = LocalKufi.current) },
+            containerColor = pal.card, titleContentColor = pal.text, textContentColor = pal.text,
+            text = {
+                Column {
+                    listOf("hadith" to "الحديث", "page" to "صفحة التطبيق (١٠ أحاديث)").forEach { (key, label) ->
+                        Row(Modifier.fillMaxWidth().clickable {
+                            st.store.unit = key; st.bump(); unitDlg = false
+                        }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected = st.store.unit == key, onClick = {
+                                st.store.unit = key; st.bump(); unitDlg = false
+                            })
+                            Text(label, fontSize = 15.sp, color = TextDark)
+                        }
+                    }
+                    Text("صفحة التطبيق = ١٠ أحاديث ثابتة، مش رقم صفحة مطبوعة. التسجيل بيتبع الاختيار ده.", fontSize = 13.sp, color = SubText)
+                }
+            },
+            confirmButton = { TextButton(onClick = { unitDlg = false }) { Text("إغلاق") } })
+    }
+    if (contactDlg) {
+        AlertDialog(onDismissRequest = { contactDlg = false }, title = { Text("التواصل مع المطور", fontFamily = LocalKufi.current) },
+            containerColor = pal.card, titleContentColor = pal.text, textContentColor = pal.text,
+            text = {
+                Column {
+                    Text("واتساب", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = SubText)
+                    Spacer(Modifier.height(4.dp))
+                    Text(About.WHATSAPP_URL, fontSize = 14.sp, color = tint(Color(0xFF1565C0)),
+                        textDecoration = TextDecoration.Underline,
+                        modifier = Modifier.fillMaxWidth().clickable { About.openWhatsApp(ctx) }.padding(vertical = 4.dp))
+                    Spacer(Modifier.height(12.dp))
+                    Text("البريد الإلكتروني", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = SubText)
+                    Spacer(Modifier.height(4.dp))
+                    Text(About.DEV_EMAIL, fontSize = 14.sp, color = tint(Color(0xFF1565C0)),
+                        textDecoration = TextDecoration.Underline,
+                        modifier = Modifier.fillMaxWidth().clickable { About.openMail(ctx) }.padding(vertical = 4.dp))
+                }
+            },
+            confirmButton = { TextButton(onClick = { contactDlg = false }) { Text("إغلاق") } })
+    }
+    if (sourcesDlg) {
+        AlertDialog(onDismissRequest = { sourcesDlg = false }, title = { Text("المصادر والرخص", fontFamily = LocalKufi.current) },
+            containerColor = pal.card, titleContentColor = pal.text, textContentColor = pal.text,
+            text = {
+                Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState())) {
+                    Text(About.SOURCES_TITLE, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = TextDark)
+                    Spacer(Modifier.height(8.dp))
+                    About.SOURCES.forEach { (name, shown, url) ->
+                        Text("• " + name + " — دار الإسلام:", fontSize = 13.sp, color = TextDark, lineHeight = 21.sp)
+                        Text(shown, fontSize = 13.sp, color = tint(Color(0xFF1565C0)), textDecoration = TextDecoration.Underline,
+                            modifier = Modifier.fillMaxWidth().clickable { openUrl(ctx, url) }.padding(start = 12.dp, top = 1.dp, bottom = 8.dp))
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(About.SOURCES_NOTE_AR, fontSize = 13.sp, color = TextDark, lineHeight = 22.sp)
+                    Spacer(Modifier.height(10.dp))
+                    Text(About.SOURCES_NOTE_EN, fontSize = 13.sp, color = SubText, lineHeight = 20.sp)
+                    Spacer(Modifier.height(12.dp))
+                    Text(About.FONT_LICENSE, fontSize = 12.sp, color = SubText, lineHeight = 18.sp)
+                }
+            },
+            confirmButton = { TextButton(onClick = { sourcesDlg = false }) { Text("إغلاق") } })
     }
     if (nameDlg) {
         var txt by remember { mutableStateOf(st.store.userName) }
@@ -1730,7 +2083,7 @@ fun SettingsScreenBody(st: AppState, onBack: () -> Unit) {
                             st.bump(); colorTarget = 0
                         }) { Text("استخدام", fontSize = 14.sp, fontWeight = FontWeight.Bold) }
                     }
-                    Text("ألوان جاهزة", fontSize = 12.sp, color = SubText, modifier = Modifier.padding(top = 6.dp))
+                    Text("ألوان جاهزة", fontSize = 13.sp, color = SubText, modifier = Modifier.padding(top = 6.dp))
                     colors.chunked(4).forEach { rowc ->
                         Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                             rowc.forEach { c ->
@@ -1743,11 +2096,11 @@ fun SettingsScreenBody(st: AppState, onBack: () -> Unit) {
                             }
                         }
                     }
-                    Text("الدرجة", fontSize = 12.sp, color = SubText, modifier = Modifier.padding(top = 8.dp))
+                    Text("الدرجة", fontSize = 13.sp, color = SubText, modifier = Modifier.padding(top = 8.dp))
                     ColorBar(hue / 360f, hueStops()) { hue = it * 360f }
-                    Text("الفتحة", fontSize = 12.sp, color = SubText, modifier = Modifier.padding(top = 8.dp))
+                    Text("الفتحة", fontSize = 13.sp, color = SubText, modifier = Modifier.padding(top = 8.dp))
                     ColorBar(light, shadeStops(hue)) { light = it }
-                    Text("اسحب البار يمينًا أو شمالًا، ثم اضغط «استخدام».", fontSize = 11.sp, color = SubText,
+                    Text("اسحب البار يمينًا أو شمالًا، ثم اضغط «استخدام».", fontSize = 12.sp, color = SubText,
                         modifier = Modifier.padding(top = 6.dp))
                 }
             },
@@ -1820,7 +2173,7 @@ fun MeritsScreen(onBack: () -> Unit) {
         "«خيركم من تعلّم القرآن وعلّمه» — رواه البخاري",
         "«من حفظ على أمتي أربعين حديثًا من أمر دينها بعثه الله يوم القيامة في زمرة الفقهاء والعلماء» — رواه ابن عبد البر وحسّنه جمع من أهل العلم"
     )
-    AppBar("فضل حفظ السنة", onBack = onBack)
+    AppBar("فضل حفظ السنة", onBack = onBack, icon = Icons.Default.AutoStories)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Surface(color = CardBg, modifier = Modifier.fillMaxWidth().padding(10.dp), shape = RoundedCornerShape(8.dp)) {
             Text("برنامج دواوين السنة يجمع زوائد كتب السنة على الصحيحين مرتبة على الأبواب، وهو أنفع ما يعين على الإحاطة بالسنة بعد كتاب الله.", fontSize = 14.sp, modifier = Modifier.padding(14.dp))
@@ -1869,7 +2222,7 @@ fun LandingScreen(st: AppState, onMenu: () -> Unit) {
                     Spacer(Modifier.width(10.dp))
                     Column {
                         Text("أكمل القراءة", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = TextDark)
-                        Text("${Seed.volume(last).title} — صفحة ${pageLabel(last, st.store.lastPage(last))}", fontSize = 13.sp, color = SubText)
+                        Text("${Seed.volume(last).title} — صفحة ${pageLabel(last, st.store.lastPage(last))}", fontSize = 14.sp, color = SubText)
                     }
                 }
             }

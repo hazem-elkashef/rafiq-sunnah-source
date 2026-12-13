@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
@@ -94,7 +95,9 @@ fun BooksScreen(st: AppState, onBack: () -> Unit) {
     var del by remember { mutableStateOf<Book?>(null) }
     var msg by remember { mutableStateOf("") }
     val books = remember(st.tick) { Books.list(ctx) }
-    AppBar("مجلداتي", onBack = onBack)
+    // وصل من «إضافة مجلد»: افتح نافذة الإضافة فورًا، مرة واحدة.
+    LaunchedEffect(Unit) { if (st.addBook) { st.addBook = false; dlg = true } }
+    AppBar("مجلداتي", onBack = onBack, icon = Icons.Default.Folder)
     Column(Modifier.fillMaxSize()) {
         Surface(color = CardBg, modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp), shape = RoundedCornerShape(10.dp), shadowElevation = 1.dp) {
             Column(Modifier.padding(14.dp)) {
@@ -105,17 +108,25 @@ fun BooksScreen(st: AppState, onBack: () -> Unit) {
                 }
                 Spacer(Modifier.height(6.dp))
                 Text("اسم من اختيارك وعدد صفحات. الملف اختياري: لو رفعته تقدر تقراه جوه التطبيق، ولو ما رفعتوش التتبع شغال عادي.",
-                    fontSize = 12.sp, color = SubText)
+                    fontSize = 13.sp, color = SubText)
                 if (msg.isNotBlank()) { Spacer(Modifier.height(6.dp)); Text(msg, fontSize = 13.sp, color = pal.miss) }
             }
         }
+        // هذه الشاشة للتسجيل: كل بطاقة كتاب تفتح شاشة تسجيل الحفظ والمراجعة، لا القارئ.
+        SectionHeader("الكتب الثلاثة · للتسجيل")
+        RawiCatalog.books.forEach { bk ->
+            BookOpenCard(bk.v, bk.name) { st.readerBook = bk.v; st.go(Scr.BookRecord) }
+            Spacer(Modifier.height(8.dp))
+        }
+        Spacer(Modifier.height(4.dp))
+        SectionHeader("مجلداتك")
         if (books.isEmpty()) {
-            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(Icons.Default.MenuBook, contentDescription = null, tint = SubText, modifier = Modifier.size(56.dp))
-                    Spacer(Modifier.height(10.dp))
-                    Text("مفيش مجلدات لسه", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = TextDark)
-                    Text("اضغط «إضافة مجلد» واكتب الاسم وعدد الصفحات", fontSize = 13.sp, color = SubText)
+            Surface(color = CardBg, modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+                shape = RoundedCornerShape(10.dp), shadowElevation = 1.dp) {
+                Column(Modifier.padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("مفيش مجلدات من عندك لسه", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = TextDark)
+                    Text("الكتب الثلاثة فوق شغالة من غير ما تضيف حاجة. لو عندك ملف، اضغط «إضافة مجلد».", fontSize = 12.sp,
+                        color = SubText, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
                 }
             }
         } else {
@@ -126,7 +137,7 @@ fun BooksScreen(st: AppState, onBack: () -> Unit) {
                         Row(Modifier.padding(horizontal = 12.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f).clickable { st.vol = b.id; st.go(Scr.BookPages) }) {
                                 Text(b.name, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = TextDark)
-                                Text(num(b.pages) + " صفحة · " + Books.kindLabel(b.kind), fontSize = 12.sp, color = SubText)
+                                Text(num(b.pages) + " صفحة · " + Books.kindLabel(b.kind), fontSize = 13.sp, color = SubText)
                             }
                             IconButton(onClick = { del = b }) { Icon(Icons.Default.Delete, contentDescription = "حذف", tint = SubText, modifier = Modifier.size(20.dp)) }
                         }
@@ -188,8 +199,8 @@ private fun AddBookDialog(st: AppState, onClose: () -> Unit) {
                 }
                 if (uri != null) {
                     Spacer(Modifier.height(6.dp))
-                    Text("مرفق: " + fileName, fontSize = 12.sp, color = SubText)
-                    Text("عدد الصفحات مقدَّر من الملف — عدّله لو مختلف.", fontSize = 12.sp, color = SubText)
+                    Text("مرفق: " + fileName, fontSize = 13.sp, color = SubText)
+                    Text("عدد الصفحات مقدَّر من الملف — عدّله لو مختلف.", fontSize = 13.sp, color = SubText)
                 }
                 if (err.isNotBlank()) { Spacer(Modifier.height(6.dp)); Text(err, fontSize = 13.sp, color = LocalPal.current.miss) }
             }
@@ -242,7 +253,7 @@ fun BookPagesScreen(st: AppState, data: Map<Long, PageRec>, today: Long, bookId:
         Surface(color = CardBg, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(14.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(num(book.pages) + " صفحة · " + Books.kindLabel(book.kind), fontSize = 13.sp, color = SubText,
+                    Text(num(book.pages) + " صفحة · " + Books.kindLabel(book.kind), fontSize = 14.sp, color = SubText,
                         modifier = Modifier.weight(1f))
                     if (book.hasFile) {
                         TextButton(onClick = {
@@ -265,7 +276,7 @@ fun BookPagesScreen(st: AppState, data: Map<Long, PageRec>, today: Long, bookId:
                 if (fromDue && selected.isNotEmpty()) Text("الصفحات المستحقة محدَّدة — راجعها ثم اضغط «مراجعة» تحت",
                     fontSize = 12.sp, color = pal.miss, modifier = Modifier.padding(bottom = 3.dp))
                 if (selected.isNotEmpty()) Text("محدَّد: ${num(selected.size)} صفحة", fontSize = 13.sp, color = tint(Color(0xFF1565C0)))
-                else Text("اضغط مطوّلًا على صفحة ثم اسحب لتحديد عدة صفحات", fontSize = 11.sp, color = SubText)
+                else Text("اضغط مطوّلًا على صفحة ثم اسحب لتحديد عدة صفحات", fontSize = 12.sp, color = SubText)
             }
         }
         LazyColumn(Modifier.weight(1f).pointerInput(bookId) {
@@ -343,11 +354,11 @@ fun BookPagesScreen(st: AppState, data: Map<Long, PageRec>, today: Long, bookId:
                     }
                     if (selIv == null) {
                         Spacer(Modifier.width(6.dp))
-                        Text("(الافتراضي)", fontSize = 11.sp, color = SubText)
+                        Text("(الافتراضي)", fontSize = 12.sp, color = SubText)
                     }
                     Spacer(Modifier.weight(1f))
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("تاريخ التسجيل:", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = SubText,
+                        Text("تاريخ التسجيل:", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = SubText,
                             maxLines = 1, softWrap = false)
                         Text(lastReg?.let { fmtDate(it) } ?: "—", fontSize = 12.sp, fontWeight = FontWeight.Bold,
                             color = SubText, maxLines = 1, softWrap = false)

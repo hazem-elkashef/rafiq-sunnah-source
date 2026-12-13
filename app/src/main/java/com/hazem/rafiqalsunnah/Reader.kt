@@ -151,7 +151,7 @@ fun LibraryScreen(st: AppState, onBack: () -> Unit, onOpen: (Int) -> Unit) {
                 }
             }
         }
-        item { Text("إصدار التطبيق ${Library.versionName(ctx)} • المجلدات المتاحة: ${num(bundledCount)} من ${num(Seed.volumes.size)}${if (bundledCount < Seed.volumes.size) "\nالنسخة الخفيفة: اضغط على أي مجلد لاستيراد ملف PDF الخاص به من هاتفك مرة واحدة، ثم يُحفظ داخل التطبيق." else ""}", color = SubText, fontSize = 12.sp, modifier = Modifier.padding(4.dp)) }
+        item { Text("إصدار التطبيق ${Library.versionName(ctx)} • المجلدات المتاحة: ${num(bundledCount)} من ${num(Seed.volumes.size)}${if (bundledCount < Seed.volumes.size) "\nالنسخة الخفيفة: اضغط على أي مجلد لاستيراد ملف PDF الخاص به من هاتفك مرة واحدة، ثم يُحفظ داخل التطبيق." else ""}", color = SubText, fontSize = 13.sp, modifier = Modifier.padding(4.dp)) }
         if (msg != null) item { Text(msg!!, color = Teal, modifier = Modifier.padding(4.dp)) }
         items(Seed.volumes.size) { idx ->
             val v = Seed.volumes[idx]
@@ -172,7 +172,7 @@ fun LibraryScreen(st: AppState, onBack: () -> Unit, onOpen: (Int) -> Unit) {
                             else buildString {
                                 if (lp > 0) append("وصلت إلى صفحة ${pageLabel(v.num, lp)}") else append("لم تبدأ القراءة")
                                 if (bms > 0) append(" • ${num(bms)} علامة")
-                            }, fontSize = 12.sp, color = SubText
+                            }, fontSize = 13.sp, color = SubText
                         )
                     }
                     if (!ready) Icon(Icons.Default.FileUpload, null, tint = SubText)
@@ -400,7 +400,7 @@ fun LinkCard(title: String, sub: String, url: String) {
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(title, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = TextDark)
-                Text(sub, fontSize = 12.sp, color = SubText, maxLines = 1)
+                Text(sub, fontSize = 13.sp, color = SubText, maxLines = 1)
             }
         }
     }
@@ -415,7 +415,7 @@ fun LinksScreen(onBack: () -> Unit) {
         SectionHeader("الصوتيات والشروح وروابط أخرى")
         items.forEach { LinkCard(it.title, it.url, it.url) }
         Text("هذه الروابط ثابتة من إعداد التطبيق، ولا يمكن إضافتها أو تعديلها أو حذفها.",
-            fontSize = 11.sp, color = SubText, modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp))
+            fontSize = 12.sp, color = SubText, modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp))
         Spacer(Modifier.height(20.dp))
     }
 }

@@ -109,7 +109,7 @@ fun ImportDialog(st: AppState, onClose: () -> Unit) {
                     fontWeight = FontWeight.Bold, color = pal.text)
                 Spacer(Modifier.height(4.dp))
                 Text("دوس «رفع» جانب المجلد اللي عايزه. اسم الملف مش مهم، المجلد بيتحدد بالخانة.",
-                    fontSize = 12.sp, fontFamily = LocalKufi.current, color = SubText)
+                    fontSize = 13.sp, fontFamily = LocalKufi.current, color = SubText)
                 Spacer(Modifier.height(6.dp))
                 for (v in 1..12) {
                     val has = VolStore.hasPdf(ctx, v)

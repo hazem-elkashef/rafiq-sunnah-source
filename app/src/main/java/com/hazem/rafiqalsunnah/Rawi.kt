@@ -35,18 +35,33 @@ import kotlin.random.Random
 // =====================  بيانات الاختبار  =====================
 
 /** حديث واحد في بنك أسئلة «من الراوي». */
+/** حديث واحد في بنك أسئلة «من الراوي»: نصّ دار الإسلام المشكول كما هو، بلا تغيير. */
 data class QHadith(
-    val v: Int, val p: Int, val n: Int,
+    val v: Int, val c: String, val p: Int, val n: Int,
     val k: String, val b: String,
-    val s: String,    // الاسم المختصر بلا إعراب (يُستخدم في اختيارات الاختبار)
-    val sf: String,   // الاسم كما في الطبع (يُعرض في بطاقة الحديث)
-    val h: String,    // طرف الحديث
-    val m: String,    // المتن الكامل
-    val x: Boolean    // مستبعد من الاختبار (راويان أو إسناد «عن»)
+    val s: String,     // اسم الصحابي بالصيغة المعيارية — الإجابة الصحيحة
+    val sf: String,    // اسمه كما ورد في المصدر، يُعرض في بطاقة الحديث
+    val h: String,     // طرف الحديث: نصّ السؤال
+    val m: String,     // المتن كاملًا مشكولًا كما في المصدر، يُعرض كما هو
+    val x: Boolean,    // مستبعد: لا يُعرض سؤال أبدًا
+    val d: List<String> // ثلاثة اختيارات خاطئة، كلها من الكتاب نفسه
 ) {
-    /** مفتاح فريد داخل المكتبة: (المجلد، الصفحة المطبوعة، رقم الحديث المطبوع).
-     *  لا يُستعمل `n` وحده: ترقيم الأحاديث يعود إلى ١ في كل قسم داخل المجلد ١٠ و١٢، فيتكرر الرقم. */
+    /** مفتاح فريد: (رقم الكتاب، الصفحة، رقم الحديث). p دائمًا ٠ في هذا البنك. */
     val key: String get() = "$v:$p:$n"
+    /** اسم الكتاب كما يُعرض للمستخدم. */
+    val bookName: String get() = RawiCatalog.nameOf(v)
+}
+
+/** كتاب من كتب «من الراوي» الثلاثة. */
+data class RawiBook(val v: Int, val c: String, val name: String)
+
+object RawiCatalog {
+    val books = listOf(
+        RawiBook(1, "nawawi40", "الأربعون النووية"),
+        RawiBook(2, "riyad", "رياض الصالحين"),
+        RawiBook(3, "umdat", "عمدة الأحكام")
+    )
+    fun nameOf(v: Int): String = books.firstOrNull { it.v == v }?.name ?: ""
 }
 
 object QuizData {
@@ -54,17 +69,23 @@ object QuizData {
 
     fun all(ctx: Context): List<QHadith> {
         cache?.let { return it }
-        val txt = runCatching { ctx.assets.open("quiz.json").bufferedReader().use { it.readText() } }.getOrDefault("[]")
+        val txt = runCatching { ctx.assets.open("quiz_bank.json").bufferedReader().use { it.readText() } }.getOrDefault("[]")
         val arr = runCatching { org.json.JSONArray(txt) }.getOrNull()
         val out = ArrayList<QHadith>()
         if (arr != null) for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
+            val wrong = ArrayList<String>()
+            val da = o.optJSONArray("d")
+            if (da != null) for (j in 0 until da.length()) {
+                val t = da.optString(j)
+                if (t.isNotBlank()) wrong.add(t)
+            }
             out.add(
                 QHadith(
-                    o.optInt("v"), o.optInt("p"), o.optInt("n"),
+                    o.optInt("v"), o.optString("c"), o.optInt("p"), o.optInt("n"),
                     o.optString("k"), o.optString("b"),
                     o.optString("s"), o.optString("sf"),
-                    o.optString("h"), o.optString("m"), o.optBoolean("x")
+                    o.optString("h"), o.optString("m"), o.optBoolean("x"), wrong
                 )
             )
         }
@@ -72,18 +93,14 @@ object QuizData {
         return out
     }
 
-    fun quizPool(ctx: Context): List<QHadith> = all(ctx).filter { !it.x && it.s.isNotBlank() && it.h.isNotBlank() }
-    fun forVolume(ctx: Context, v: Int): List<QHadith> = quizPool(ctx).filter { it.v == v }
-    fun volumes(ctx: Context): List<Int> = quizPool(ctx).map { it.v }.distinct().sorted()
-    fun books(ctx: Context, v: Int): List<String> = forVolume(ctx, v).map { it.k }.distinct()
-    fun babs(ctx: Context, v: Int, book: String): List<String> =
-        forVolume(ctx, v).filter { it.k == book }.map { it.b }.distinct()
+    /** الأسئلة الصالحة فقط: المستبعد (x) لا يُعرض أبدًا. */
+    fun quizPool(ctx: Context): List<QHadith> =
+        all(ctx).filter { !it.x && it.s.isNotBlank() && it.h.isNotBlank() }
+
+    fun forBook(ctx: Context, v: Int): List<QHadith> = quizPool(ctx).filter { it.v == v }
 
     fun byKey(ctx: Context, v: Int, p: Int, n: Int): QHadith? =
         all(ctx).firstOrNull { it.v == v && it.p == p && it.n == n }
-
-    /** أسماء الرواة كلها (للاختيارات الخاطئة). */
-    fun narrators(ctx: Context): List<String> = quizPool(ctx).map { it.s }.distinct()
 }
 
 /** فروق الصفحة بين رقم الصفحة المطبوع وفهرس ملف المجلد.
@@ -141,8 +158,14 @@ class QuizStore(ctx: Context) {
     private val sp = ctx.applicationContext.getSharedPreferences("rafiq_quiz", Context.MODE_PRIVATE)
 
     init {
-        if (sp.getInt("schema", 1) < 2) { rebuild(); sp.edit().putInt("schema", 2).apply() }
-        if (sp.getInt("schema", 1) < 3) { migrate3(ctx); sp.edit().putInt("schema", 3).apply() }
+        // ١.٤.٤٧: بنك الأسئلة اتغير كله (ثلاثة كتب من دار الإسلام بدل أسئلة مجلدات الشيخ)،
+        // فإجابات البنك القديم مالهاش أي معنى هنا ولو انتقلت هتتحسب على أحاديث تانية. تُمسح مرة واحدة.
+        if (sp.getInt("schema", 1) < 4) {
+            val e = sp.edit()
+            sp.all.keys.filter { it.startsWith("r:") || it == "sess" || it == "tot" || it == "cor" || it == "la" || it == "lc" || it == "lat" }
+                .forEach { e.remove(it) }
+            e.putInt("schema", 4).apply()
+        }
     }
 
     /** ترحيل مفاتيح الإجابات من «r:مجلد:رقم» إلى «r:مجلد:صفحة:رقم».
@@ -307,12 +330,14 @@ class QuizSession(
     fun cur(): QHadith = pool[order[i]]
     fun size(): Int = pool.size
 
-    /** أربعة اختيارات ثابتة لكل سؤال (لا تتغيّر مع إعادة الرسم). */
+    /** أربعة اختيارات ثابتة لكل سؤال: الصحيح + الثلاثة الخاطئة من الكتاب نفسه، مخلوطة بترتيب ثابت. */
     fun options(ctx: Context): List<String> {
         val h = cur()
         val rnd = Random(h.v * 100003 + h.p * 1009 + h.n)
-        val others = QuizData.narrators(ctx).filter { it != h.s }.shuffled(rnd).take(3)
-        return (others + h.s).shuffled(rnd)
+        val list = ArrayList<String>()
+        list.add(h.s)
+        h.d.forEach { d -> if (d.isNotBlank() && list.none { it == d }) list.add(d) }
+        return list.shuffled(rnd)
     }
 }
 
@@ -320,7 +345,7 @@ fun startQuiz(st: AppState, ctx: Context, vol: Int, label: String, pool: List<QH
     if (pool.isEmpty()) return
     val qs = QuizStore(ctx)
     qs.startSession()
-    qs.saveSession(vol, label, pool.map { "${it.p}:${it.n}" }, 0, 0, 0)
+    qs.saveSession(vol, label, pool.map { it.key }, 0, 0, 0)
     st.quiz = QuizSession(vol, label, pool, backTo)
     st.go(Scr.RawiQuiz)
 }
@@ -329,7 +354,7 @@ fun startQuiz(st: AppState, ctx: Context, vol: Int, label: String, pool: List<QH
 fun resumeQuiz(st: AppState, ctx: Context, saved: SavedSession) {
     val pool = saved.keys.mapNotNull { k ->
         val s = k.split(":")
-        if (s.size != 2) null else QuizData.byKey(ctx, saved.vol, s[0].toIntOrNull() ?: -1, s[1].toIntOrNull() ?: -1)
+        if (s.size != 3) null else QuizData.byKey(ctx, s[0].toIntOrNull() ?: -1, s[1].toIntOrNull() ?: -1, s[2].toIntOrNull() ?: -1)
     }
     if (pool.isEmpty()) return
     st.quiz = QuizSession(saved.vol, saved.label, pool, Scr.Rawi, saved.i, saved.cor, saved.ans, shuffle = false)
@@ -338,49 +363,34 @@ fun resumeQuiz(st: AppState, ctx: Context, saved: SavedSession) {
 
 // =====================  شاشة المجلدات (شبكة كشبكة الحفظ)  =====================
 
+// =====================  شاشة «من الراوي»: اختيار الكتاب  =====================
+
 @Composable
 fun RawiVolumesScreen(st: AppState, onBack: () -> Unit) {
     val ctx = LocalContext.current
     val pal = LocalPal.current
     val qs = remember { QuizStore(ctx) }
-    val ready = remember { QuizData.volumes(ctx) }
-    val last = remember(st.tick) { qs.lastSession() }
-    val wrongPool = remember(st.tick) {
-        qs.wrongKeys().mapNotNull { k ->
+    val saved = remember(st.tick) { qs.lastSession() }
+    val wrongKeys = remember(st.tick) { qs.wrongKeys() }
+    val wrongPool = remember(wrongKeys) {
+        wrongKeys.mapNotNull { k ->
             val s = k.split(":")
-            if (s.size != 3) null else QuizData.byKey(ctx, s[0].toIntOrNull() ?: -1, s[1].toIntOrNull() ?: -1, s[2].toIntOrNull() ?: -1)
+            if (s.size == 3) QuizData.byKey(ctx, s[0].toIntOrNull() ?: -1, s[1].toIntOrNull() ?: -1, s[2].toIntOrNull() ?: -1) else null
         }
     }
     val answeredAny = remember(st.tick) { qs.answeredNumsCount() }
-    AppBar("من الراوي", onBack = onBack)
-    Column(Modifier.fillMaxSize().navigationBarsPadding().padding(bottom = 10.dp)) {
-        RawiBigAction(
-            title = "أكمل الاختبار السابق",
-            sub = if (last != null)
-                "توقفت عند سؤال " + num(last.i + 1) + " من " + num(last.keys.size) + " · " + last.label
-            else "لسه ما بدأتش اختبار — اختار مجلد وابدأ",
-            color = pal.mem, icon = Icons.Default.PlayArrow, enabled = last != null
-        ) { if (last != null) resumeQuiz(st, ctx, last) }
-        BoxWithConstraints(
-            Modifier.weight(1f).fillMaxWidth(),
-            contentAlignment = Alignment.Center
-        ) {
-            val gridW = minOf(maxWidth * 0.86f, 380.dp)
-            val cell = (gridW - 12.dp) / 3
-            val gridH = minOf(cell * 4 + 18.dp, maxHeight)
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(3), contentPadding = PaddingValues(0.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.width(gridW).height(gridH)
-            ) {
-                items(Seed.volumes) { v ->
-                    val items = remember(v) { QuizData.forVolume(ctx, v.num) }
-                    val (g, r, n) = remember(v, st.tick) { qs.stats(items) }
-                    RawiTile(v.num, g, r, n, pal, ready.contains(v.num)) {
-                        if (ready.contains(v.num)) { st.qVol = v.num; st.go(Scr.RawiBooks) }
-                    }
-                }
-            }
+    val allPool = remember(st.tick) { QuizData.quizPool(ctx) }
+    AppBar("من الراوي", onBack = onBack, kufiTitle = true, icon = Icons.Default.Person)
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
+        Text("اختبر حفظك لأسماء رواة الأحاديث في ثلاثة كتب: الأربعون النووية، ورياض الصالحين، وعمدة الأحكام.",
+            fontSize = 13.sp, color = SubText, lineHeight = 20.sp,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
+        if (saved != null) {
+            RawiBigAction(
+                title = "أكمل الاختبار السابق",
+                sub = saved.label + " · سؤال " + num(saved.i + 1) + " من " + num(saved.keys.size),
+                color = pal.mem, icon = Icons.Default.PlayArrow
+            ) { resumeQuiz(st, ctx, saved) }
         }
         RawiBigAction(
             title = "الإجابات الخاطئة",
@@ -390,14 +400,183 @@ fun RawiVolumesScreen(st: AppState, onBack: () -> Unit) {
             } else num(wrongPool.size) + " حديثًا أخطأت في راويها · أعد الاختبار عليها",
             color = pal.miss, icon = Icons.Default.Refresh, enabled = wrongPool.isNotEmpty()
         ) {
-            if (wrongPool.isNotEmpty()) {
-                startQuiz(st, ctx, wrongPool.first().v, "الإجابات الخاطئة", wrongPool, Scr.Rawi)
+            if (wrongPool.isNotEmpty()) startQuiz(st, ctx, wrongPool.first().v, "الإجابات الخاطئة", wrongPool, Scr.Rawi)
+        }
+        Spacer(Modifier.height(4.dp))
+        RawiCatalog.books.forEach { b ->
+            val pool = remember(b.v, st.tick) { QuizData.forBook(ctx, b.v) }
+            val (g, r, n) = remember(b.v, st.tick) { qs.stats(pool) }
+            val sections = remember(b.v, st.tick) { RawiSections.of(ctx, b.v) }
+            RawiBookCard(b.name, num(pool.size) + " حديثًا", g, r, n) {
+                if (sections.size <= 1) startQuiz(st, ctx, b.v, b.name, pool, Scr.Rawi)
+                else { st.rawiBook = b.v; st.go(Scr.RawiBabs) }
+            }
+        }
+        val (ag, ar, an) = remember(st.tick) { qs.stats(allPool) }
+        RawiBookCard("الثلاثة معًا", num(allPool.size) + " حديثًا", ag, ar, an) {
+            startQuiz(st, ctx, 0, "الثلاثة معًا", allPool, Scr.Rawi)
+        }
+    }
+}
+
+/** أبواب الكتاب كما هي في البنك: (كتاب، باب) بترتيب ورودها، وعدد أسئلتها الصالحة. */
+data class RawiSection(val k: String, val b: String, val count: Int, val firstN: Int)
+
+object RawiSections {
+    fun of(ctx: Context, v: Int): List<RawiSection> {
+        val out = ArrayList<RawiSection>()
+        var lastK = ""
+        var lastB = ""
+        var n = 0
+        var first = 0
+        QuizData.forBook(ctx, v).forEach { h ->
+            if (h.k != lastK || h.b != lastB) {
+                if (n > 0) out.add(RawiSection(lastK, lastB, n, first))
+                lastK = h.k; lastB = h.b; n = 0; first = h.n
+            }
+            n++
+        }
+        if (n > 0) out.add(RawiSection(lastK, lastB, n, first))
+        return out
+    }
+}
+
+/** المستوى الثاني في «من الراوي»: أبواب الكتاب، وفوقها «الكتاب كله».
+ *  الاختيار متعدد: باب واحد، أو بابان، أو ثلاثة، أو الكتاب كله. */
+@Composable
+fun RawiBabsScreen(st: AppState, onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    val pal = LocalPal.current
+    val qs = remember { QuizStore(ctx) }
+    val book = st.rawiBook
+    val name = RawiCatalog.nameOf(book)
+    val pool = remember(book, st.tick) { QuizData.forBook(ctx, book) }
+    val sections = remember(book, st.tick) { RawiSections.of(ctx, book) }
+    val stats = remember(book, st.tick) { qs.stats(pool) }
+    var sel by remember(book) { mutableStateOf(setOf<Int>()) }
+    val picked = remember(sel, pool, sections) {
+        if (sel.isEmpty()) pool else pool.filter { h ->
+            sections.indices.any { i -> sel.contains(i) && h.k == sections[i].k && h.b == sections[i].b }
+        }
+    }
+    val wholeBook = sel.isEmpty() || sel.size == sections.size
+    AppBar(name, onBack = onBack, kufiTitle = true)
+    Column(Modifier.fillMaxSize()) {
+        Surface(color = CardBg, modifier = Modifier.fillMaxWidth(), shadowElevation = 1.dp) {
+            Column(Modifier.padding(12.dp)) {
+                StateBar(g = stats.first, r = stats.second, n = stats.third, height = 16)
+                Spacer(Modifier.height(6.dp))
+                RawiStatLine(stats.first, stats.second, stats.third, sizeSp = 13)
+                Spacer(Modifier.height(4.dp))
+                Text("اختر بابًا أو أكثر، أو اختبر الكتاب كله", fontSize = 12.sp, color = SubText)
+            }
+        }
+        LazyColumn(Modifier.weight(1f)) {
+            item(key = "all") {
+                Surface(color = CardBg, modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)
+                    .clickable { sel = emptySet() }, shape = RoundedCornerShape(10.dp), shadowElevation = 1.dp) {
+                    Row(Modifier.padding(horizontal = 12.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.MenuBook, contentDescription = null, tint = pal.mem, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Text("الكتاب كله", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = TextDark, modifier = Modifier.weight(1f))
+                        Text(num(pool.size) + " حديثًا", fontSize = 13.sp, color = SubText)
+                        if (wholeBook) {
+                            Spacer(Modifier.width(6.dp))
+                            Icon(Icons.Default.CheckCircle, contentDescription = null, tint = pal.mem, modifier = Modifier.size(20.dp))
+                        }
+                    }
+                }
+            }
+            items(count = sections.size) { i ->
+                val sec = sections[i]
+                val label = when {
+                    sec.b.isNotBlank() && sec.k.isNotBlank() -> sec.k + " · " + sec.b
+                    sec.b.isNotBlank() -> sec.b
+                    else -> sec.k
+                }
+                val on = sel.contains(i)
+                val secPool = remember(sec.firstN, pool) { pool.filter { it.k == sec.k && it.b == sec.b } }
+                val st2 = remember(sec.firstN, st.tick) { qs.stats(secPool) }
+                Surface(color = if (on) pal.mem.copy(alpha = 0.08f) else CardBg,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp)
+                        .clickable { sel = if (on) sel - i else sel + i }, shape = RoundedCornerShape(10.dp), shadowElevation = 1.dp) {
+                    Row(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = on, onCheckedChange = { v -> sel = if (v) sel + i else sel - i })
+                        Spacer(Modifier.width(4.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(label, fontSize = 14.sp, color = TextDark, maxLines = 2)
+                            RawiStatLine(st2.first, st2.second, st2.third, sizeSp = 12)
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Text(num(sec.count), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = pal.mem)
+                    }
+                }
+            }
+            item { Spacer(Modifier.height(10.dp)) }
+        }
+        Surface(color = CardBg, modifier = Modifier.fillMaxWidth(), shadowElevation = 8.dp) {
+            Row(Modifier.padding(12.dp).navigationBarsPadding(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        if (wholeBook) "الكتاب كله · " + num(pool.size) + " حديثًا"
+                        else num(sel.size) + (if (sel.size == 1) " باب · " else " أبواب · ") + num(picked.size) + " حديثًا",
+                        fontSize = 13.sp, fontWeight = FontWeight.Bold, color = TextDark
+                    )
+                    if (!wholeBook) {
+                        TextButton(onClick = { sel = emptySet() }, contentPadding = PaddingValues(0.dp), modifier = Modifier.height(26.dp)) {
+                            Text("إلغاء الاختيار", fontSize = 11.sp)
+                        }
+                    }
+                }
+                Spacer(Modifier.width(8.dp))
+                Button(
+                    onClick = {
+                        val lbl = if (wholeBook) name
+                        else if (sel.size == 1) {
+                            val sec = sections[sel.first()]
+                            name + " · " + (sec.b.ifBlank { sec.k })
+                        } else name + " · " + num(sel.size) + " أبواب"
+                        startQuiz(st, ctx, book, lbl, picked, Scr.RawiBabs)
+                    },
+                    enabled = picked.isNotEmpty()
+                ) { Text("ابدأ الاختبار", fontSize = 14.sp) }
             }
         }
     }
 }
 
-/** زرار كبير في شاشة «من الراوي»: «أكمل الاختبار السابق» فوق و«الإجابات الخاطئة» تحت. */
+
+/** سطر الحالة بثلاث كلمات ملوّنة ومتباعدة: صحيح أخضر، خطأ أحمر، لم يُختبر بعد رمادي داكن. */
+@Composable
+fun RawiStatLine(g: Int, r: Int, n: Int, sizeSp: Int = 13) {
+    val pal = LocalPal.current
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(num(g) + " صحيح", fontSize = sizeSp.sp, fontWeight = FontWeight.Bold, color = pal.mem)
+        Spacer(Modifier.width(12.dp))
+        Text(num(r) + " خطأ", fontSize = sizeSp.sp, fontWeight = FontWeight.Bold, color = pal.miss)
+        Spacer(Modifier.width(12.dp))
+        Text(num(n) + " لم يُختبر بعد", fontSize = sizeSp.sp, fontWeight = FontWeight.Bold, color = Color(0xFF424242))
+    }
+}
+
+/** بطاقة كتاب في «من الراوي»: الاسم وعدد أحاديثه، وشريط نسبة إجاباتك الصحيحة. */
+@Composable
+fun RawiBookCard(name: String, sub: String, g: Int, r: Int, n: Int, onClick: () -> Unit) {
+    Surface(color = CardBg, shape = RoundedCornerShape(10.dp), shadowElevation = 1.dp,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 5.dp).clickable { onClick() }) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 11.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(name, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = TextDark, modifier = Modifier.weight(1f))
+                Text(sub, fontSize = 12.sp, color = SubText)
+            }
+            Spacer(Modifier.height(9.dp))
+            StateBar(g = g, r = r, n = n, height = 14)
+            Spacer(Modifier.height(5.dp))
+            RawiStatLine(g, r, n, sizeSp = 13)
+        }
+    }
+}
+
 @Composable
 fun RawiBigAction(
     title: String,
@@ -426,7 +605,7 @@ fun RawiBigAction(
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(title, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = if (enabled) TextDark else SubText)
-                Text(sub, fontSize = 12.sp, color = SubText, modifier = Modifier.padding(top = 2.dp))
+                Text(sub, fontSize = 13.sp, color = SubText, modifier = Modifier.padding(top = 2.dp))
             }
         }
     }
@@ -434,188 +613,6 @@ fun RawiBigAction(
 
 /** خانة مجلد في شبكة «من الراوي»: نفس شكل خانة الحفظ (مربّع، ١٤ شريطًا، الرقم أبيض Bold)،
  *  والفرق معناها: أخضر = أحاديث أُجيب عنها صحيحًا، أحمر = أُجيب عنها خطأً، رمادي = لم تُختبر. */
-@Composable
-fun RawiTile(volNum: Int, g: Int, r: Int, n: Int, pal: Pal, ready: Boolean, onClick: () -> Unit) {
-    val rows = 14
-    val total = (g + r + n).coerceAtLeast(1)
-    var redB = Math.round(r.toFloat() / total * rows)
-    var greenB = Math.round(g.toFloat() / total * rows)
-    if (r > 0 && redB == 0) redB = 1
-    if (g > 0 && greenB == 0) greenB = 1
-    if (redB > rows) redB = rows
-    if (redB + greenB > rows) greenB = rows - redB
-    BoxWithConstraints(
-        Modifier.fillMaxWidth().aspectRatio(1f).background(if (ready) pal.none else pal.none.copy(alpha = 0.35f))
-            .clickable { onClick() }
-    ) {
-        val side = maxWidth.value
-        Column(Modifier.fillMaxSize()) {
-            for (i in 1..rows) {
-                val c = when {
-                    i <= redB -> pal.miss
-                    i <= redB + greenB -> pal.mem
-                    else -> pal.none
-                }
-                Box(Modifier.fillMaxWidth().weight(1f).background(if (ready) c else c.copy(alpha = 0.45f)))
-            }
-        }
-        Text(
-            num(volNum), fontSize = (side * 0.34f).sp, lineHeight = (side * 0.36f).sp, fontWeight = FontWeight.Bold,
-            color = Color.White, maxLines = 1, softWrap = false, modifier = Modifier.align(Alignment.Center)
-        )
-        if (!ready) Text(
-            "قيد الإعداد", fontSize = (side * 0.11f).sp, color = Color.White,
-            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp)
-        )
-    }
-}
-
-// =====================  شاشة الكتب  =====================
-
-@Composable
-fun RawiBooksScreen(st: AppState, onBack: () -> Unit) {
-    val ctx = LocalContext.current
-    val pal = LocalPal.current
-    val qs = remember { QuizStore(ctx) }
-    val vol = st.qVol
-    val books = remember(vol) { QuizData.books(ctx, vol) }
-    val pool = remember(vol) { QuizData.forVolume(ctx, vol) }
-    var sel by remember(vol) { mutableStateOf(qs.selBooks(vol)) }
-    val chosen = books.withIndex().filter { sel.contains(it.index) }
-    val scopePool = if (chosen.isEmpty()) pool else chosen.flatMap { pool.filter { h -> h.k == it.value } }
-    val scopeLabel = when {
-        chosen.isEmpty() -> "المجلد " + num(vol) + " كله"
-        chosen.size == 1 -> chosen[0].value
-        else -> num(chosen.size) + " كتب"
-    }
-    AppBar("من الراوي · المجلد " + num(vol), onBack = onBack)
-    Column(Modifier.fillMaxSize()) {
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 6.dp)) {
-            books.forEachIndexed { bi, book ->
-                val items = pool.filter { it.k == book }
-                val (g, r, n) = remember(book, st.tick) { qs.stats(items) }
-                Surface(
-                    color = CardBg, shape = RoundedCornerShape(8.dp), shadowElevation = 1.dp,
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
-                ) {
-                    Row(Modifier.padding(horizontal = 10.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(
-                            checked = sel.contains(bi),
-                            onCheckedChange = { on ->
-                                sel = if (on) sel + bi else sel - bi
-                                qs.setSelBooks(vol, sel)
-                            },
-                            colors = CheckboxDefaults.colors(checkedColor = pal.mem)
-                        )
-                        Column(Modifier.weight(1f).clickable { st.qBook = book; st.go(Scr.RawiBabs) }.padding(horizontal = 4.dp)) {
-                            Text(book, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = TextDark)
-                            Text(
-                                num(items.size) + " حديثًا · " + num(g) + " صحيح · " + num(r) + " خطأ · " + num(n) + " لم يُختبر",
-                                fontSize = 11.sp, color = SubText, modifier = Modifier.padding(top = 2.dp)
-                            )
-                        }
-                        Icon(Icons.Default.ArrowBack, contentDescription = null, tint = SubText, modifier = Modifier.size(16.dp))
-                    }
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-        }
-        RawiStartBar(
-            line = if (sel.isEmpty()) "محدد: المجلد كله · اضغط للاختيار" else "محدد: " + selLine(books, sel),
-            onClear = { sel = emptySet(); qs.setSelBooks(vol, emptySet()) },
-            canClear = sel.isNotEmpty(),
-            buttonText = "ابدأ الاختبار (" + num(scopePool.size) + ")",
-            enabled = scopePool.isNotEmpty()
-        ) { startQuiz(st, ctx, vol, scopeLabel, scopePool, Scr.RawiBooks) }
-    }
-}
-
-@Composable
-fun RawiStartBar(line: String, onClear: () -> Unit, canClear: Boolean, buttonText: String, enabled: Boolean, onStart: () -> Unit) {
-    val pal = LocalPal.current
-    Surface(color = CardBg, shadowElevation = 4.dp, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    if (canClear) line + " · امسح التحديد" else line,
-                    fontSize = 12.sp, color = SubText,
-                    modifier = Modifier.weight(1f).then(if (canClear) Modifier.clickable { onClear() } else Modifier).padding(vertical = 4.dp)
-                )
-            }
-            Spacer(Modifier.height(6.dp))
-            Button(
-                onClick = onStart, enabled = enabled, modifier = Modifier.fillMaxWidth().height(46.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = pal.mem)
-            ) { Text(buttonText, fontSize = 16.sp, fontWeight = FontWeight.Bold) }
-        }
-    }
-}
-
-fun selLine(books: List<String>, sel: Set<Int>): String =
-    if (sel.size == 1) "كتاب واحد" else num(sel.size) + " كتب"
-
-// =====================  شاشة الأبواب  =====================
-
-@Composable
-fun RawiBabsScreen(st: AppState, onBack: () -> Unit) {
-    val ctx = LocalContext.current
-    val pal = LocalPal.current
-    val qs = remember { QuizStore(ctx) }
-    val vol = st.qVol
-    val book = st.qBook
-    val babs = remember(vol, book) { QuizData.babs(ctx, vol, book) }
-    val pool = remember(vol, book) { QuizData.forVolume(ctx, vol).filter { it.k == book } }
-    var sel by remember(vol, book) { mutableStateOf(qs.selBabs(vol, book)) }
-    val chosen = babs.withIndex().filter { sel.contains(it.index) }
-    val scopePool = if (chosen.isEmpty()) pool else chosen.flatMap { b -> pool.filter { it.b == b.value } }
-    val scopeLabel = when {
-        chosen.isEmpty() -> book
-        chosen.size == 1 -> chosen[0].value
-        else -> num(chosen.size) + " أبواب"
-    }
-    AppBar(book, onBack = onBack)
-    Column(Modifier.fillMaxSize()) {
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 6.dp)) {
-            babs.forEachIndexed { bi, bab ->
-                val items = pool.filter { it.b == bab }
-                val (g, r, n) = remember(bab, st.tick) { qs.stats(items) }
-                Surface(
-                    color = CardBg, shape = RoundedCornerShape(8.dp), shadowElevation = 1.dp,
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
-                ) {
-                    Row(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(
-                            checked = sel.contains(bi),
-                            onCheckedChange = { on ->
-                                sel = if (on) sel + bi else sel - bi
-                                qs.setSelBabs(vol, book, sel)
-                            },
-                            colors = CheckboxDefaults.colors(checkedColor = pal.mem)
-                        )
-                        Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
-                            Text(bab, fontSize = 14.sp, color = TextDark)
-                            Text(
-                                num(items.size) + " حديثًا · " + num(g) + " صحيح · " + num(r) + " خطأ · " + num(n) + " لم يُختبر",
-                                fontSize = 11.sp, color = SubText, modifier = Modifier.padding(top = 2.dp)
-                            )
-                        }
-                    }
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-        }
-        RawiStartBar(
-            line = if (sel.isEmpty()) "محدد: الكتاب كله · اضغط للاختيار" else "محدد: " + (if (sel.size == 1) "باب واحد" else num(sel.size) + " أبواب"),
-            onClear = { sel = emptySet(); qs.setSelBabs(vol, book, emptySet()) },
-            canClear = sel.isNotEmpty(),
-            buttonText = "ابدأ الاختبار (" + num(scopePool.size) + ")",
-            enabled = scopePool.isNotEmpty()
-        ) { startQuiz(st, ctx, vol, scopeLabel, scopePool, Scr.RawiBabs) }
-    }
-}
-
-// =====================  شاشة الاختبار  =====================
-
 @Composable
 fun RawiQuizScreen(st: AppState, onBack: () -> Unit, onOpenHadith: (QHadith) -> Unit) {
     val ctx = LocalContext.current
@@ -666,22 +663,36 @@ fun RawiQuizScreen(st: AppState, onBack: () -> Unit, onOpenHadith: (QHadith) -> 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 6.dp)) {
         Text(
             "سؤال " + num(s.i + 1) + " من " + num(s.size()),
-            fontSize = 12.sp, color = SubText, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp)
+            fontSize = 13.sp, color = SubText, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp)
         )
         Surface(color = CardBg, shape = RoundedCornerShape(10.dp), shadowElevation = 1.dp, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp)) {
                 Text(
-                    h.k + (if (h.b.isNotBlank()) " · " + h.b else ""),
-                    fontSize = 11.sp, color = SubText, maxLines = 2
+                    h.bookName + (if (h.k.isNotBlank() && h.k != h.bookName) " · " + h.k else "") + (if (h.b.isNotBlank()) " · " + h.b else ""),
+                    fontSize = 12.sp, color = SubText, maxLines = 2
                 )
                 Spacer(Modifier.height(8.dp))
-                Text(
-                    h.h, fontSize = 19.sp, lineHeight = 40.sp, color = TextDark,
-                    fontFamily = amiri, textAlign = TextAlign.Center,
+                // نصّ السؤال قد يبدأ بـ«في باب …:» لتمييز راوٍ عن آخر؛ يُعرض في سطر أصغر مستقل،
+                // والمتن يبقى بحجمه الكامل، فلا يُقطع السؤال ولا تخرج الخيارات من الشاشة.
+                val stemRaw = h.h
+                val stemSep = stemRaw.indexOf(": ")
+                val hasBabPrefix = stemSep in 1 until 90 &&
+                    (stemRaw.startsWith("في باب") || stemRaw.startsWith("في كتاب"))
+                if (hasBabPrefix) {
+                    Text(
+                        stemRaw.substring(0, stemSep), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = pal.mem,
+                        textAlign = TextAlign.Center, lineHeight = 20.sp,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 2.dp)
+                    )
+                }
+                MedalMatn(
+                    text = if (hasBabPrefix) stemRaw.substring(stemSep + 2) else stemRaw,
+                    ink = TextDark, sizeSp = 19, lineSp = 40, align = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 4.dp)
                 )
                 Spacer(Modifier.height(10.dp))
-                Text("مَن راوي هذا الحديث؟", fontSize = 12.sp, color = SubText, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+                Text("مَن راوي هذا الحديث؟", fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                    color = Color(0xFF1565C0), modifier = Modifier.fillMaxWidth().padding(top = 2.dp), textAlign = TextAlign.Center)
             }
         }
         Spacer(Modifier.height(10.dp))
@@ -710,7 +721,7 @@ fun RawiQuizScreen(st: AppState, onBack: () -> Unit, onOpenHadith: (QHadith) -> 
                         val ok = isCorrect
                         if (ok) s.correctCount++
                         qs.answer(h.v, h.p, h.n, ok)
-                        qs.saveSession(s.vol, s.label, s.pool.map { "${it.p}:${it.n}" }, s.i, s.correctCount, s.answeredCount)
+                        qs.saveSession(s.vol, s.label, s.pool.map { it.key }, s.i, s.correctCount, s.answeredCount)
                         st.bump()
                     }
             ) {
@@ -731,23 +742,32 @@ fun RawiQuizScreen(st: AppState, onBack: () -> Unit, onOpenHadith: (QHadith) -> 
             }
         }
         if (s.chosen >= 0) {
-            Spacer(Modifier.height(8.dp))
-            val wrong = opts.getOrNull(s.chosen) != h.s
-            if (wrong) {
-                OutlinedButton(
-                    onClick = { onOpenHadith(h) },
-                    modifier = Modifier.fillMaxWidth().height(46.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = pal.mem),
-                    border = androidx.compose.foundation.BorderStroke(1.5.dp, pal.mem)
-                ) { Text("اعرض الحديث كاملًا", fontSize = 15.sp, fontWeight = FontWeight.Bold) }
-                Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(10.dp))
+            // الحديث الذي جاء منه السؤال: المتن المشكول كما هو في البنك، بلا تعديل ولا إعادة تنسيق.
+            Surface(color = CardBg, shape = RoundedCornerShape(10.dp), shadowElevation = 1.dp, modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp)) {
+                    Text(h.bookName + " · الحديث " + num(h.n), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = pal.mem)
+                    Spacer(Modifier.height(4.dp))
+                    Text("الراوي: " + h.sf, fontSize = 13.sp, color = SubText)
+                    Spacer(Modifier.height(10.dp))
+                    MedalMatn(text = h.m, ink = TextDark, sizeSp = 19, lineSp = 42,
+                        align = TextAlign.Justify, modifier = Modifier.fillMaxWidth())
+                }
             }
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = { st.readerBook = h.v; st.readerHadith = h.n; st.go(Scr.BookRead) },
+                modifier = Modifier.fillMaxWidth().height(46.dp),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = pal.mem),
+                border = androidx.compose.foundation.BorderStroke(1.5.dp, pal.mem)
+            ) { Text("افتح في الكتاب · الحديث " + num(h.n), fontSize = 15.sp, fontWeight = FontWeight.Bold) }
+            Spacer(Modifier.height(6.dp))
             Button(
                 onClick = {
                     if (s.i + 1 >= s.size()) { s.finished = true; qs.clearSession() }
                     else {
                         s.i++; s.chosen = -1
-                        qs.saveSession(s.vol, s.label, s.pool.map { "${it.p}:${it.n}" }, s.i, s.correctCount, s.answeredCount)
+                        qs.saveSession(s.vol, s.label, s.pool.map { it.key }, s.i, s.correctCount, s.answeredCount)
                     }
                     st.bump()
                 },
@@ -761,10 +781,11 @@ fun RawiQuizScreen(st: AppState, onBack: () -> Unit, onOpenHadith: (QHadith) -> 
 
 // =====================  بطاقة الحديث كاملًا  =====================
 
+// =====================  بطاقة الحديث كاملًا  =====================
+
 @Composable
 fun RawiHadithScreen(st: AppState, onBack: () -> Unit) {
     val ctx = LocalContext.current
-    val pal = LocalPal.current
     val h = st.qHadith
     val amiri = remember {
         val am = ctx.assets
@@ -774,45 +795,38 @@ fun RawiHadithScreen(st: AppState, onBack: () -> Unit) {
         AppBar("الحديث", onBack = onBack)
         return
     }
-    AppBar("الحديث " + num(h.n), onBack = onBack)
+    AppBar(h.bookName + " · الحديث " + num(h.n), onBack = onBack)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp)) {
-        Text(h.k + (if (h.b.isNotBlank()) " · " + h.b else ""), fontSize = 12.sp, color = SubText)
+        Text(h.bookName + (if (h.k.isNotBlank() && h.k != h.bookName) " · " + h.k else "") + (if (h.b.isNotBlank()) " · " + h.b else ""),
+            fontSize = 13.sp, color = SubText)
         Spacer(Modifier.height(6.dp))
         Text("الراوي: " + h.sf, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = TextDark)
         Spacer(Modifier.height(14.dp))
-        if (h.m.isNotBlank()) {
-            h.m.split("\n").map { it.trim() }.filter { it.isNotEmpty() }.forEach { para ->
-                Text(
-                    para, fontSize = 19.sp, lineHeight = 44.sp, color = TextDark, fontFamily = amiri,
-                    textAlign = TextAlign.Justify, modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(16.dp))
-            }
-        } else {
-            Text(
-                h.h, fontSize = 19.sp, lineHeight = 44.sp, color = TextDark, fontFamily = amiri,
-                textAlign = TextAlign.Justify, modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(Modifier.height(8.dp))
-            if (Features.VOLUMES) Text("النص الكامل في المجلد " + num(h.v) + " ص " + num(h.p), fontSize = 12.sp, color = SubText)
-        }
-        Spacer(Modifier.height(14.dp))
-        if (Features.VOLUMES) Button(
-            onClick = {
-                st.vol = h.v
-                st.jumpPage = readerIndex(h.v, h.p)
-                st.go(Scr.Reader)
-            },
-            modifier = Modifier.fillMaxWidth().height(46.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = pal.mem)
-        ) { Text("افتح في المجلد", fontSize = 16.sp, fontWeight = FontWeight.Bold) }
+        Text(
+            h.m, fontSize = 19.sp, lineHeight = 44.sp, color = TextDark,
+            fontFamily = amiri, textAlign = TextAlign.Justify, modifier = Modifier.fillMaxWidth()
+        )
         Spacer(Modifier.height(16.dp))
     }
 }
 
-// =====================  شريط النسبة  =====================
+/** شريط الحالة بنسب حقيقية من إجمالي الكتاب: أخضر = محفوظ، أحمر = يحتاج مراجعة، رمادي = لم يُسجَّل.
+ *  المقام مجموع الثلاثة، لا عدد المُجاب عنه، فحديث واحد من ٤١ يظهر شريحة صغيرة لا شريطًا كاملًا. */
+@Composable
+fun StateBar(g: Int, r: Int, n: Int, height: Int = 14) {
+    val pal = LocalPal.current
+    val h = height.dp
+    val total = (g + r + n).coerceAtLeast(1)
+    BoxWithConstraints(Modifier.fillMaxWidth().height(h).clip(RoundedCornerShape(h / 2)).background(pal.none)) {
+        val w = maxWidth
+        Row(Modifier.fillMaxSize()) {
+            if (g > 0) Box(Modifier.fillMaxHeight().width(w * (g.toFloat() / total)).background(pal.mem))
+            if (r > 0) Box(Modifier.fillMaxHeight().width(w * (r.toFloat() / total)).background(pal.miss))
+            if (n > 0) Box(Modifier.fillMaxHeight().weight(1f).background(pal.none))
+        }
+    }
+}
 
-/** شريط أفقي: أخضر = نسبة الصحيح، أحمر = الباقي، ورمادي بالكامل قبل أول اختبار. */
 @Composable
 fun RawiBar(correct: Int, answered: Int, height: Int = 20) {
     val pal = LocalPal.current
@@ -851,18 +865,18 @@ fun RawiScoreCard(st: AppState) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("من الراوي", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = pal.mem)
                 Spacer(Modifier.weight(1f))
-                Text("اختبر حفظك للرواة", fontSize = 11.sp, color = SubText)
+                Text("الإجمالي في الكتب الثلاثة", fontSize = 12.sp, color = SubText)
             }
             Spacer(Modifier.height(14.dp))
             RawiBar(correct = correct, answered = answered, height = 20)
             Spacer(Modifier.height(6.dp))
             if (answered == 0) {
-                Text("لسه ما اختبرتش", fontSize = 12.sp, color = SubText, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
+                Text("لم تُختبر بعد — اختبر نفسك في الرواة", fontSize = 13.sp, color = SubText, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
             } else {
                 Row(Modifier.fillMaxWidth()) {
                     Text("آخر جلسة: " + num(lastC) + " من " + num(lastA), fontSize = 12.sp, color = TextDark)
                     Spacer(Modifier.weight(1f))
-                    Text("الإجمالي: " + num(correct) + " من " + num(answered), fontSize = 12.sp, color = SubText)
+                    Text("الإجمالي: " + num(correct) + " من " + num(answered), fontSize = 13.sp, color = SubText)
                 }
             }
         }

@@ -1,13 +1,5 @@
-# Build output and local machine files
-build/
+app/build/
 .gradle/
+build/
 local.properties
-*.iml
-.idea/
-captures/
-
-# Never commit signing material or packaged builds
-*.jks
-*.keystore
-*.apk
-*.aab
+*.hprof
