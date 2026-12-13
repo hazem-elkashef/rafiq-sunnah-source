@@ -16,13 +16,9 @@ object Features {
     /** استيراد ملفات المجلدات (وورد/PDF) من شاشة الملفات. */
     const val VOLUME_IMPORT: Boolean = false
 
-    /** صفحة «روابط مهمة» (الصوتيات والشروح). */
-    const val LINKS: Boolean = false
-
     /** هل الشاشة دي مسموح الوصول ليها في الوضع الحالي؟ */
     fun routeAllowed(sc: Scr): Boolean = when (sc) {
         Scr.Library, Scr.Reader, Scr.Volume -> VOLUMES
-        Scr.Links -> LINKS
         else -> true
     }
 }

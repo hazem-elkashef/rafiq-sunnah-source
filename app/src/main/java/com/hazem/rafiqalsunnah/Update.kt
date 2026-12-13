@@ -47,16 +47,6 @@ object Updater {
         throw java.io.IOException("too many redirects")
     }
 
-    /** Plain text fetch of a published file (used for the read-only links list). Never throws. */
-    suspend fun fetchText(url: String): String? = withContext(Dispatchers.IO) {
-        runCatching {
-            val c = open(url)
-            val txt = c.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
-            c.disconnect()
-            txt
-        }.getOrNull()
-    }
-
     /** returns null when offline, missing file, bad json, or no newer version. Never throws. */
     suspend fun check(ctx: Context): UpdateInfo? = withContext(Dispatchers.IO) {
         runCatching {

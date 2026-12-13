@@ -52,8 +52,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 
-const val TELEGRAM_URL = "https://t.me/sawtiaat7"
-
 object Library {
     fun volFile(ctx: Context, vol: Int): File = File(File(ctx.filesDir, "vols").apply { mkdirs() }, "v%02d.pdf".format(vol))
     fun hasAsset(ctx: Context, vol: Int): Boolean {
@@ -354,68 +352,3 @@ fun openUrl(ctx: Context, url: String) {
     runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
 }
 
-data class LinkItem(val title: String, val url: String)
-
-/** Read-only links. The user cannot add, edit or delete anything here.
- *  The Telegram audio channel is fixed in the app and always shown first.
- *  Extra links come from links.json published next to version.json, so the list can change
- *  without shipping a new build; if the fetch fails the last good copy is kept. */
-object LinksSource {
-    const val LINKS_JSON_URL = "https://github.com/hazem-elkashef/rafiq-sunnah-apk/releases/latest/download/links.json"
-    private val pinned = listOf(LinkItem("صوتيات الجمع بين الصحيحين وملحقاته (تيليجرام)", TELEGRAM_URL))
-    private fun sp(ctx: Context) = ctx.getSharedPreferences("rafiq_links", Context.MODE_PRIVATE)
-
-    fun load(ctx: Context): List<LinkItem> {
-        val raw = sp(ctx).getString("cache", null) ?: return pinned
-        return pinned + parse(raw).filter { it.url != TELEGRAM_URL }
-    }
-
-    fun parse(txt: String): List<LinkItem> = runCatching {
-        val out = ArrayList<LinkItem>()
-        val arr = org.json.JSONObject(txt).optJSONArray("links")
-        if (arr != null) for (i in 0 until arr.length()) {
-            val o = arr.optJSONObject(i) ?: continue
-            val t = o.optString("title").trim()
-            val u = o.optString("url").trim()
-            if (t.isNotEmpty() && u.startsWith("https://") && out.none { it.url == u }) out.add(LinkItem(t, u))
-        }
-        out
-    }.getOrDefault(emptyList())
-
-    /** Fetches the published list once per launch. Never throws. */
-    suspend fun refresh(ctx: Context) = withContext(Dispatchers.IO) {
-        val txt = Updater.fetchText(LINKS_JSON_URL) ?: return@withContext
-        val hasList = runCatching { org.json.JSONObject(txt).has("links") }.getOrDefault(false)
-        if (hasList) sp(ctx).edit().putString("cache", txt).apply()
-    }
-}
-
-@Composable
-fun LinkCard(title: String, sub: String, url: String) {
-    val ctx = LocalContext.current
-    Surface(color = CardBg, shape = RoundedCornerShape(10.dp), shadowElevation = 1.dp,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp).clickable { openUrl(ctx, url) }) {
-        Row(Modifier.padding(start = 14.dp, top = 8.dp, bottom = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.Send, null, tint = Color(0xFF229ED9), modifier = Modifier.size(28.dp))
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(title, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = TextDark)
-                Text(sub, fontSize = 13.sp, color = SubText, maxLines = 1)
-            }
-        }
-    }
-}
-
-@Composable
-fun LinksScreen(onBack: () -> Unit) {
-    val ctx = LocalContext.current
-    val items = LinksSource.load(ctx)
-    AppBar("روابط مهمة", onBack = onBack)
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        SectionHeader("الصوتيات والشروح وروابط أخرى")
-        items.forEach { LinkCard(it.title, it.url, it.url) }
-        Text("هذه الروابط ثابتة من إعداد التطبيق، ولا يمكن إضافتها أو تعديلها أو حذفها.",
-            fontSize = 12.sp, color = SubText, modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp))
-        Spacer(Modifier.height(20.dp))
-    }
-}
