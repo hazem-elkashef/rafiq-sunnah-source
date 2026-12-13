@@ -424,7 +424,7 @@ class AppState(val store: Store) {
     }
 }
 
-enum class Scr { Home, Track, Mid, Library, Reader, Links, Grid, Volume, Schedule, Estimator, Settings, Merits, List, Rawi, RawiQuiz, RawiHadith, Files, Books, BookPages, BookViewer, BookRead, BookRecord, RawiBabs, ReadPick }
+enum class Scr { Home, Track, Mid, Library, Reader, Grid, Volume, Schedule, Estimator, Settings, Merits, List, Rawi, RawiQuiz, RawiHadith, Files, Books, BookPages, BookViewer, BookRead, BookRecord, RawiBabs, ReadPick, Privacy }
 
 // ---------- actions ----------
 fun memorize(st: AppState, vol: Int, pages: List<Int>, iv: Int? = null) {
@@ -582,7 +582,6 @@ fun Root() {
     }
     LaunchedEffect(Unit) {
         if (Build.VERSION.SDK_INT >= 33) perm.launch("android.permission.POST_NOTIFICATIONS")
-        if (Features.LINKS) LinksSource.refresh(ctx)
         st.bump()
     }
     if (BuildConfig.SELF_UPDATE) UpdateChecker()
@@ -644,7 +643,6 @@ fun Root() {
                             Scr.RawiBabs -> RawiBabsScreen(st, { st.back() })
                             Scr.RawiQuiz -> RawiQuizScreen(st, { st.quiz = null; st.back() }, { h -> st.qHadith = h; st.go(Scr.RawiHadith) })
                             Scr.RawiHadith -> RawiHadithScreen(st, { st.back() })
-                            Scr.Links -> LinksScreen({ st.back() })
                             Scr.Grid -> PickerScreen(st, data, today, { st.back() }, { n -> st.vol = n; st.go(Scr.Volume) }, { st.searchOpen = true })
                             Scr.Volume -> VolumeScreen(st, data, today, st.vol, { st.back() })
                             Scr.Schedule -> ScheduleScreen(st, data, today, { st.back() })
@@ -653,6 +651,7 @@ fun Root() {
                             Scr.Estimator -> EstimatorScreen(st, data, today, { st.back() })
                             Scr.Settings -> SettingsScreen(st, { st.back() })
                             Scr.Merits -> MeritsScreen({ st.back() })
+                            Scr.Privacy -> PrivacyScreen({ st.back() })
                         }
                     }
                     if (st.searchOpen) SearchDialog(st, data, onOpen = { n -> st.vol = n; st.go(Scr.Volume) }, onClose = { st.searchOpen = false })
@@ -695,16 +694,14 @@ fun HomeScreen(st: AppState, data: Map<Long, PageRec>, today: Long, onMenu: () -
             Triple(bk, bookRows(QuizData.forBook(ctx, bk.v), bk.v, unit, rp.perPage, bdata, today), 0)
         }
     }
-    val ownRecs = data.entries.filter { Books.isBookId((it.key / 100000L).toInt()) }
+    val ownBooks = remember(st.tick) { Books.list(ctx) }
+    // سجلات مجلداته هو فقط: مفاتيح صفحات مجلداته (1000..8999)، ولا تُقبل مفاتيح الكتب 900000000+
+    val ownRecs = data.entries.filter { e ->
+        val v = (e.key / 100000L).toInt()
+        v >= Books.BASE && v < 9000 && ownBooks.any { it.id == v }
+    }
 
     var green = 0; var red = 0; var grey = 0
-    ownRecs.forEach { e ->
-        val r = e.value
-        when {
-            r.overdue(today) -> red++
-            else -> green++
-        }
-    }
     three.forEach { (_, rows, _) -> rows.forEach { row ->
         val r = row.rec
         when {
@@ -713,6 +710,17 @@ fun HomeScreen(st: AppState, data: Map<Long, PageRec>, today: Long, onMenu: () -
             else -> green++
         }
     } }
+    // صفحات مجلداته: صف لكل صفحة معلنة، والحالة من سجل الصفحة نفسه — لا من حجم المخزن
+    ownBooks.forEach { b ->
+        for (pg in 1..b.pages) {
+            val r = data[b.id * 100000L + pg]
+            when {
+                r == null -> grey++
+                r.overdue(today) -> red++
+                else -> green++
+            }
+        }
+    }
     val total = green + red + grey
 
     // آخر نشاط ومواعيد المراجعة: من نفس السجلات، للمجلدات وللكتب الثلاثة معًا
@@ -1501,7 +1509,8 @@ fun EstimatorScreen(st: AppState, data: Map<Long, PageRec>, today: Long, onBack:
         }
         return
     }
-    val memorized = data.size + bookUnitsDone
+    // المحفوظ من صفوف الصفحات وحدها (لا من حجم المخزن، ولا يُضاف مرتين)
+    val memorized = bookUnitsDone
     val remaining = if (includeMem) total else (total - memorized).coerceAtLeast(0)
     // المعدّل يُحوَّل إلى وحدة في اليوم مرة واحدة، ثم الأيام = الباقي ÷ معدّل اليوم.
     // (قبل كده كان بيضرب في ٧ في كل الحالات، فمعدّل صفحة في اليوم كان بيتحسب ١٥٣٣ يومًا لـ٢١٩ صفحة.)
@@ -1681,7 +1690,6 @@ fun IntervalDialog(current: Int?, dflt: Int, onPick: (Int?) -> Unit, onDismiss: 
         confirmButton = { TextButton(onClick = { onPick(v) }) { Text("موافق", fontSize = 16.sp, fontWeight = FontWeight.Bold) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء") } })
 }
-
 
 // ---------- files & backup ----------
 @Composable
@@ -1922,6 +1930,8 @@ fun SettingsScreenBody(st: AppState, onBack: () -> Unit) {
             icon = Icons.Default.Email, iconTint = tint(Color(0xFF1565C0)))
         SettingRow("المصادر والرخص", onClick = { sourcesDlg = true },
             icon = Icons.Default.MenuBook, iconTint = tint(Color(0xFF6D4C41)))
+        SettingRow("سياسة الخصوصية", onClick = { st.go(Scr.Privacy) },
+            icon = Icons.Default.PrivacyTip, iconTint = tint(Color(0xFF37474F)))
         if (BuildConfig.SELF_UPDATE) {
             var checkMsg by remember { mutableStateOf<String?>(null) }
             var checking by remember { mutableStateOf(false) }
@@ -2175,16 +2185,11 @@ fun MeritsScreen(onBack: () -> Unit) {
     )
     AppBar("فضل حفظ السنة", onBack = onBack, icon = Icons.Default.AutoStories)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Surface(color = CardBg, modifier = Modifier.fillMaxWidth().padding(10.dp), shape = RoundedCornerShape(8.dp)) {
-            Text("برنامج دواوين السنة يجمع زوائد كتب السنة على الصحيحين مرتبة على الأبواب، وهو أنفع ما يعين على الإحاطة بالسنة بعد كتاب الله.", fontSize = 14.sp, modifier = Modifier.padding(14.dp))
-        }
         items.forEach {
             Surface(color = CardBg, modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp), shape = RoundedCornerShape(8.dp)) {
                 Text(it, fontSize = 14.sp, modifier = Modifier.padding(14.dp))
             }
         }
-        SectionHeader("روابط مهمة")
-        LinksList()
         Spacer(Modifier.height(20.dp))
     }
 }
@@ -2227,7 +2232,6 @@ fun LandingScreen(st: AppState, onMenu: () -> Unit) {
                 }
             }
         }
-        if (Features.LINKS) BigLinkButton { st.go(Scr.Links) }
         Spacer(Modifier.height(20.dp))
     }
 }
@@ -2345,20 +2349,3 @@ object Reminders {
     }
 }
 
-@Composable
-fun LinksList() {
-    val ctx = LocalContext.current
-    LinksSource.load(ctx).forEach { LinkCard(it.title, it.url, it.url) }
-}
-
-@Composable
-fun BigLinkButton(onClick: () -> Unit) {
-    Surface(color = CardBg, shape = RoundedCornerShape(10.dp), shadowElevation = 1.dp,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).clickable { onClick() }) {
-        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.Send, null, tint = tint(Color(0xFF229ED9)))
-            Spacer(Modifier.width(10.dp))
-            Text("روابط مهمة (الصوتيات والشروح)", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = TextDark)
-        }
-    }
-}
