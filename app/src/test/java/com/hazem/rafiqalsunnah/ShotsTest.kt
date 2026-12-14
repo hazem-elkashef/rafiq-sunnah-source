@@ -93,7 +93,8 @@ class ShotsTest {
         run {
             val h = QuizData.byKey(ctx, 1, 0, 20) ?: QuizData.all(ctx).first { it.v == 1 && it.n == 20 }
             ctx.getSharedPreferences("rafiq_quiz", android.content.Context.MODE_PRIVATE).edit()
-                .putInt("schema", 4).putString("r:1:${h.p}:${h.n}", "1").apply()
+                .putInt("schema", 4).putString("r:1:${h.p}:${h.n}", "1,1")
+                .putInt("tot", 1).putInt("cor", 1).putInt("la", 1).putInt("lc", 1).putLong("lat", now).apply()
         }
         val data = store.snapshot()
 
@@ -131,6 +132,24 @@ class ShotsTest {
             capture(activity, name)
         }
 
+        fun shotD(name: String, d: Float, content: @Composable () -> Unit) {
+            activity.setContent {
+                CompositionLocalProvider(
+                    androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d),
+                    LocalPal provides st.pal(),
+                    LocalLayoutDirection provides LayoutDirection.Rtl
+                ) {
+                    RafiqTheme {
+                        androidx.compose.foundation.layout.Column(
+                            androidx.compose.ui.Modifier.fillMaxSize()
+                                .background(ScreenBg)
+                        ) { content() }
+                    }
+                }
+            }
+            capture(activity, name)
+        }
+
         shot("01-home.png") { HomeScreen(st, data, today, {}) }
         shot("02-readpick.png") { ReadPickScreen(st) {} }
         st.readerBook = 1
@@ -141,6 +160,7 @@ class ShotsTest {
         st.jumpPage = 1
         shot("06-viewer.png") { BookViewerScreen(st, 1001) {} }
         shot("07-track.png") { PickerScreen(st, data, today, {}, {}, {}) }
+        shotD("07b-track.png", 2.72f) { PickerScreen(st, data, today, {}, {}, {}) }
         st.readerBook = 1
         shot("08-bookrecord.png") { BookRecordScreen(st, data + store.bookSnapshot(), today) {} }
         shot("09-schedule.png") { ScheduleScreen(st, data, today, {}, 2) }
@@ -165,6 +185,17 @@ class ShotsTest {
         st.quiz = q20
         st.qHadith = h20
         shot("20-quiz20.png") { RawiQuizScreen(st, {}, {}) }
+        run {
+            val poolAll = QuizData.forBook(ctx, 1)
+            val qa = QuizSession(1, "الأربعون النووية", poolAll, Scr.Rawi, shuffle = false)
+            val cur = qa.cur()
+            val opts = qa.options(ctx)
+            qa.chosen = opts.indexOfFirst { it != cur.s }.coerceAtLeast(0)
+            st.quiz = qa
+            st.qHadith = cur
+            shot("21-quiz41.png") { RawiQuizScreen(st, {}, {}) }
+            shotD("21b-quiz41.png", 2.78f) { RawiQuizScreen(st, {}, {}) }
+        }
         shot("19-welcome.png") {
             androidx.compose.foundation.layout.Box(
                 androidx.compose.ui.Modifier.fillMaxSize()
