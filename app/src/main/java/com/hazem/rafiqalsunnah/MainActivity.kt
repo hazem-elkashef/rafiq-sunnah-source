@@ -1370,22 +1370,30 @@ fun VolumeScreen(st: AppState, data: Map<Long, PageRec>, today: Long, volNum: In
 
 // ---------- schedule ----------
 @Composable
-fun ScheduleScreen(st: AppState, data: Map<Long, PageRec>, today: Long, onBack: () -> Unit) {
+fun ScheduleScreen(st: AppState, data: Map<Long, PageRec>, today: Long, onBack: () -> Unit, startTab: Int = 0) {
     val pal = LocalPal.current
     val ctx = LocalContext.current
     // ٠ اليوم · ١ بكرة · ٢ هذا الأسبوع · ٣ الكل — نفس تبويبات نسخة الويب
-    var tab by remember { mutableStateOf(0) }
+    var tab by remember { mutableStateOf(startTab) }
     val tomorrow = dayStart(today + 86400000L)
-    val weekEnd = dayStart(today + 7 * 86400000L)
+    // «هذا الأسبوع» = أسبوع تقويمي من الاثنين للأحد، مش شباك متحرك
+    val dowOffset = run {
+        val c = java.util.Calendar.getInstance()
+        c.timeInMillis = today
+        (c.get(java.util.Calendar.DAY_OF_WEEK) + 5) % 7   // الاثنين = ٠ … الأحد = ٦
+    }
+    val weekStart = dayStart(today - dowOffset * 86400000L)
+    val weekEnd = dayStart(weekStart + 6 * 86400000L)
+    // كل السجلات: الكتب الثلاثة ومجلدات المستخدم معًا، زي ما الرئيسية بتحسب
     val all = data.entries.map { Triple((it.key / 100000L).toInt(), (it.key % 100000L).toInt(), it.value) }
-        .filter { !it.third.finished && Books.isBookId(it.first) }
+        .filter { !it.third.finished }
     val rows = all
         .filter {
             val due = dayStart(it.third.nextRev())
             when (tab) {
                 0 -> due <= today
                 1 -> due == tomorrow
-                2 -> due > tomorrow && due <= weekEnd
+                2 -> due >= weekStart && due <= weekEnd
                 else -> true
             }
         }
@@ -1402,7 +1410,7 @@ fun ScheduleScreen(st: AppState, data: Map<Long, PageRec>, today: Long, onBack: 
                 val keep = when (tab) {
                     0 -> day <= today
                     1 -> day == tomorrow
-                    2 -> day > tomorrow && day <= weekEnd
+                    2 -> day >= weekStart && day <= weekEnd
                     else -> true
                 }
                 if (keep) out.add(Triple(bk.v, day, l.size))

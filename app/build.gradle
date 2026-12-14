@@ -9,8 +9,8 @@ android {
         applicationId "com.hazem.rafiqalsunnah"
         minSdk 24
         targetSdk 36
-        versionCode 86
-        versionName "1.4.69"
+        versionCode 87
+        versionName "1.4.70"
     }
     signingConfigs {
         release {
