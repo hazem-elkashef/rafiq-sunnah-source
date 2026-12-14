@@ -15,6 +15,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,6 +42,9 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.ZoomIn
+import androidx.compose.material.icons.filled.ZoomOut
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -58,6 +62,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -65,8 +71,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -94,22 +102,57 @@ fun BooksScreen(st: AppState, onBack: () -> Unit) {
     var dlg by remember { mutableStateOf(false) }
     var del by remember { mutableStateOf<Book?>(null) }
     var msg by remember { mutableStateOf("") }
+    var msgBad by remember { mutableStateOf(false) }
     val books = remember(st.tick) { Books.list(ctx) }
+    // استيراد ملف من الجهاز: الاسم وعدد الصفحات والنوع بيتقروا من الملف نفسه،
+    // وبعد الحفظ بيفتح القارئ على طول — مفيش أي كتابة مطلوبة من المستخدم.
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u: Uri? ->
+        if (u != null) {
+            when (val r = Books.importFile(ctx, u)) {
+                is FileImport.Ok -> {
+                    msgBad = false
+                    msg = "تم استيراد «" + r.book.name + "» · " + num(r.book.pages) + " صفحة · " + Books.kindLabel(r.book.kind)
+                    st.bump()
+                    st.vol = r.book.id
+                    st.jumpPage = 1
+                    st.go(Scr.BookViewer)
+                }
+                is FileImport.Bad -> { msgBad = true; msg = r.why }
+            }
+        }
+    }
     // وصل من «إضافة مجلد»: افتح نافذة الإضافة فورًا، مرة واحدة.
     LaunchedEffect(Unit) { if (st.addBook) { st.addBook = false; dlg = true } }
     AppBar("مجلداتي", onBack = onBack, icon = Icons.Default.Folder)
     Column(Modifier.fillMaxSize()) {
         Surface(color = CardBg, modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp), shape = RoundedCornerShape(10.dp), shadowElevation = 1.dp) {
             Column(Modifier.padding(14.dp)) {
-                Button(onClick = { dlg = true }, modifier = Modifier.fillMaxWidth()) {
-                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("إضافة مجلد", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Button(onClick = {
+                    runCatching {
+                        filePicker.launch(arrayOf("*/*"))
+                    }
+                }, modifier = Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(10.dp)) {
+                    Icon(Icons.Default.Folder, contentDescription = null, modifier = Modifier.size(19.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("استيراد ملف من الجهاز", fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 }
                 Spacer(Modifier.height(6.dp))
-                Text("اسم من اختيارك وعدد صفحات. الملف اختياري: لو رفعته تقدر تقراه جوه التطبيق، ولو ما رفعتوش التتبع شغال عادي.",
+                Text("PDF أو وورد (docx) أو صورة. الملف بيتحفظ جوه التطبيق، وتقدر تقراه وتكبّره من غير إنترنت.",
                     fontSize = 13.sp, color = SubText)
-                if (msg.isNotBlank()) { Spacer(Modifier.height(6.dp)); Text(msg, fontSize = 13.sp, color = pal.miss) }
+                Spacer(Modifier.height(10.dp))
+                OutlinedButton(onClick = { dlg = true }, modifier = Modifier.fillMaxWidth().height(44.dp),
+                    shape = RoundedCornerShape(10.dp)) {
+                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("إضافة مجلد للتتبع", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                }
+                Spacer(Modifier.height(6.dp))
+                Text("اسم وعدد صفحات بس، من غير ملف. للتسجيل والمراجعة على مجلد مش موجود عندك.",
+                    fontSize = 13.sp, color = SubText)
+                if (msg.isNotBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(msg, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = if (msgBad) pal.miss else pal.mem)
+                }
             }
         }
         // هذه الشاشة للتسجيل: كل بطاقة كتاب تفتح شاشة تسجيل الحفظ والمراجعة، لا القارئ.
@@ -125,7 +168,7 @@ fun BooksScreen(st: AppState, onBack: () -> Unit) {
                 shape = RoundedCornerShape(10.dp), shadowElevation = 1.dp) {
                 Column(Modifier.padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("مفيش مجلدات من عندك لسه", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = TextDark)
-                    Text("الكتب الثلاثة فوق شغالة من غير ما تضيف حاجة. لو عندك ملف، اضغط «إضافة مجلد».", fontSize = 12.sp,
+                    Text("الكتب الثلاثة فوق شغالة من غير ما تضيف حاجة. لو عندك ملف PDF أو وورد أو صورة، اضغط «استيراد ملف من الجهاز».", fontSize = 12.sp,
                         color = SubText, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
                 }
             }
@@ -134,10 +177,21 @@ fun BooksScreen(st: AppState, onBack: () -> Unit) {
                 items(count = books.size) { i ->
                     val b = books[i]
                     Surface(color = CardBg, modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp), shape = RoundedCornerShape(10.dp), shadowElevation = 1.dp) {
-                        Row(Modifier.padding(horizontal = 12.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f).clickable { st.vol = b.id; st.go(Scr.BookPages) }) {
+                        Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f).clickable {
+                                st.vol = b.id
+                                if (b.hasFile) { st.jumpPage = 1; st.go(Scr.BookViewer) } else st.go(Scr.BookPages)
+                            }) {
                                 Text(b.name, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = TextDark)
                                 Text(num(b.pages) + " صفحة · " + Books.kindLabel(b.kind), fontSize = 13.sp, color = SubText)
+                            }
+                            if (b.hasFile) {
+                                TextButton(onClick = { st.vol = b.id; st.jumpPage = 1; st.go(Scr.BookViewer) }) {
+                                    Text("اقرأ", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            TextButton(onClick = { st.vol = b.id; st.go(Scr.BookPages) }) {
+                                Text("تسجيل", fontSize = 14.sp, color = SubText)
                             }
                             IconButton(onClick = { del = b }) { Icon(Icons.Default.Delete, contentDescription = "حذف", tint = SubText, modifier = Modifier.size(20.dp)) }
                         }
@@ -378,12 +432,35 @@ fun BookPagesScreen(st: AppState, data: Map<Long, PageRec>, today: Long, bookId:
     if (ivDlg) IntervalDialog(selIv, st.store.defaultInterval, onPick = { selIv = it; ivDlg = false }, onDismiss = { ivDlg = false })
 }
 
-/** قارئ صفحة من ملف المجلد المرفق: PDF أو صورة أو نص وورد. */
+/** إعدادات قراءة ملفات المستخدم: حجم خط الوورد، محفوظ في تفضيلات التطبيق. */
+object BookReadStyle {
+    val sizes = listOf(15f, 17f, 19f, 22f, 26f, 30f)
+    val names = listOf("صغير", "عادي", "متوسط", "كبير", "كبير+", "الأكبر")
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("rafiq_app", Context.MODE_PRIVATE)
+    fun sizeIndex(ctx: Context): Int = prefs(ctx).getInt("book_read_size", 1).coerceIn(0, sizes.size - 1)
+    fun setSizeIndex(ctx: Context, i: Int) {
+        prefs(ctx).edit().putInt("book_read_size", i.coerceIn(0, sizes.size - 1)).apply()
+    }
+}
+
+/**
+ * قارئ ملف المستخدم: PDF وصورة بيتكبّروا وبيتسحبوا بإصبعين، ووورد بخط بيتغيّر
+ * وتمرير متصل مع فواصل الصفحات. كل حاجة جوه التطبيق ومن غير إنترنت.
+ */
 @Composable
 fun BookViewerScreen(st: AppState, bookId: Int, onBack: () -> Unit) {
     val ctx = LocalContext.current
+    val pal = LocalPal.current
+    val kufi = LocalKufi.current
     val book = remember(bookId, st.tick) { Books.list(ctx).firstOrNull { it.id == bookId } }
-    var page by remember(bookId) { mutableStateOf(st.jumpPage.coerceAtLeast(1)) }
+    var page by remember(bookId) { mutableIntStateOf(st.jumpPage.coerceAtLeast(1)) }
+    var zoom by remember(bookId) { mutableFloatStateOf(1f) }
+    var panX by remember(bookId) { mutableFloatStateOf(0f) }
+    var panY by remember(bookId) { mutableFloatStateOf(0f) }
+    var fontIdx by remember { mutableIntStateOf(BookReadStyle.sizeIndex(ctx)) }
+    var jumpDlg by remember { mutableStateOf(false) }
+    var jumpText by remember { mutableStateOf("") }
+
     if (book == null || !book.hasFile) {
         AppBar(book?.name ?: "قراءة", onBack = onBack)
         Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
@@ -392,45 +469,149 @@ fun BookViewerScreen(st: AppState, bookId: Int, onBack: () -> Unit) {
         }
         return
     }
+
     val f = remember(bookId, st.tick) { Books.file(ctx, book) }
+    val isText = book.kind != "pdf" && book.kind != "img"
+    fun resetZoom() { zoom = 1f; panX = 0f; panY = 0f }
+
     AppBar(book.name, onBack = onBack)
     Column(Modifier.fillMaxSize()) {
-        Surface(color = CardBg, modifier = Modifier.fillMaxWidth()) {
-            Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { if (page > 1) page -= 1 }, enabled = page > 1) { Text("السابق") }
-                Text("صفحة " + num(page) + " من " + num(book.pages), fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.weight(1f), textAlign = TextAlign.Center)
-                TextButton(onClick = { if (page < book.pages) page += 1 }, enabled = page < book.pages) { Text("التالي") }
-            }
-        }
-        Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-            when (book.kind) {
-                "pdf" -> {
-                    val bmp by produceState<Bitmap?>(initialValue = null, bookId, page) {
-                        value = withContext(Dispatchers.IO) { renderPdfPage(f, page - 1) }
+        Surface(color = CardBg, modifier = Modifier.fillMaxWidth(), shadowElevation = 1.dp) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (!isText) {
+                    TextButton(onClick = { if (page > 1) { page -= 1; resetZoom() } }, enabled = page > 1) {
+                        Text("السابق", fontSize = 14.sp, fontWeight = FontWeight.Bold)
                     }
-                    val b = bmp
-                    if (b == null) Box(Modifier.fillMaxWidth().height(300.dp), contentAlignment = Alignment.Center) { Text("بيتجهّز…", color = SubText) }
-                    else Image(b.asImageBitmap(), contentDescription = null, modifier = Modifier.fillMaxWidth(), contentScale = ContentScale.FillWidth)
                 }
-                "img" -> {
-                    val bmp by produceState<Bitmap?>(initialValue = null, bookId) {
-                        value = withContext(Dispatchers.IO) { decodeImage(f) }
+                Text(
+                    if (book.pages <= 1) "صفحة واحدة" else "صفحة " + num(page) + " من " + num(book.pages),
+                    fontSize = 14.sp, fontWeight = FontWeight.Bold, color = TextDark,
+                    textAlign = TextAlign.Center, modifier = Modifier.weight(1f).clickable { jumpText = page.toString(); jumpDlg = true }
+                )
+                if (!isText) {
+                    TextButton(onClick = { if (page < book.pages) { page += 1; resetZoom() } }, enabled = page < book.pages) {
+                        Text("التالي", fontSize = 14.sp, fontWeight = FontWeight.Bold)
                     }
-                    val b = bmp
-                    if (b == null) Box(Modifier.fillMaxWidth().height(300.dp), contentAlignment = Alignment.Center) { Text("بيتجّهز…", color = SubText) }
-                    else Image(b.asImageBitmap(), contentDescription = null, modifier = Modifier.fillMaxWidth(), contentScale = ContentScale.FillWidth)
-                }
-                else -> {
-                    val pages = remember(bookId) { Books.docxPagesText(f, Books.linesPerPage(ctx)) }
-                    val lines = pages.getOrNull(page - 1) ?: emptyList()
-                    Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                        lines.forEach { ln -> Text(ln, fontSize = 17.sp, color = TextDark, modifier = Modifier.padding(bottom = 8.dp)) }
-                        if (lines.isEmpty()) Text("مفيش نص في الصفحة دي من الملف", color = SubText)
+                } else {
+                    IconButton(onClick = {
+                        fontIdx = (fontIdx - 1).coerceAtLeast(0); BookReadStyle.setSizeIndex(ctx, fontIdx)
+                    }, enabled = fontIdx > 0) {
+                        Icon(Icons.Default.Remove, contentDescription = "تصغير الخط", tint = if (fontIdx > 0) TextDark else SubText)
+                    }
+                    IconButton(onClick = {
+                        fontIdx = (fontIdx + 1).coerceAtMost(BookReadStyle.sizes.size - 1); BookReadStyle.setSizeIndex(ctx, fontIdx)
+                    }, enabled = fontIdx < BookReadStyle.sizes.size - 1) {
+                        Icon(Icons.Default.Add, contentDescription = "تكبير الخط",
+                            tint = if (fontIdx < BookReadStyle.sizes.size - 1) TextDark else SubText)
                     }
                 }
             }
+            if (!isText) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 0.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { zoom = (zoom - 0.4f).coerceAtLeast(1f); if (zoom <= 1f) { panX = 0f; panY = 0f } }) {
+                        Icon(Icons.Default.ZoomOut, contentDescription = "تصغير", tint = TextDark)
+                    }
+                    IconButton(onClick = { zoom = (zoom + 0.4f).coerceAtMost(6f) }) {
+                        Icon(Icons.Default.ZoomIn, contentDescription = "تكبير", tint = TextDark)
+                    }
+                    Text(if (zoom <= 1.001f) "بإصبعين: كبّر واسحب" else "تكبير " + num((zoom * 100).toInt()) + "٪",
+                        fontSize = 12.sp, color = SubText, modifier = Modifier.weight(1f))
+                    if (zoom > 1.001f) TextButton(onClick = { resetZoom() }) { Text("إرجاع", fontSize = 13.sp) }
+                }
+            }
         }
+
+        when (book.kind) {
+            "pdf" -> {
+                val bmp by produceState<Bitmap?>(initialValue = null, bookId, page) {
+                    value = withContext(Dispatchers.IO) { renderPdfPage(f, page - 1) }
+                }
+                val b = bmp
+                if (b == null) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("بيتجهّز…", color = SubText) }
+                } else {
+                    Box(Modifier.fillMaxSize().background(pal.bg).clipToBounds()
+                        .pointerInput(bookId, page) {
+                            detectTransformGestures { _, pan, z, _ ->
+                                val nz = (zoom * z).coerceIn(1f, 6f)
+                                if (nz <= 1.001f) { panX = 0f; panY = 0f } else { panX += pan.x; panY += pan.y }
+                                zoom = nz
+                            }
+                        }, contentAlignment = Alignment.Center) {
+                        Image(b.asImageBitmap(), contentDescription = null,
+                            modifier = Modifier.fillMaxSize().graphicsLayer {
+                                scaleX = zoom; scaleY = zoom; translationX = panX; translationY = panY
+                            }, contentScale = ContentScale.Fit)
+                    }
+                }
+            }
+            "img" -> {
+                val bmp by produceState<Bitmap?>(initialValue = null, bookId) {
+                    value = withContext(Dispatchers.IO) { decodeImage(f) }
+                }
+                val b = bmp
+                if (b == null) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("بيتجهّز…", color = SubText) }
+                } else {
+                    Box(Modifier.fillMaxSize().background(pal.bg).clipToBounds()
+                        .pointerInput(bookId) {
+                            detectTransformGestures { _, pan, z, _ ->
+                                val nz = (zoom * z).coerceIn(1f, 6f)
+                                if (nz <= 1.001f) { panX = 0f; panY = 0f } else { panX += pan.x; panY += pan.y }
+                                zoom = nz
+                            }
+                        }, contentAlignment = Alignment.Center) {
+                        Image(b.asImageBitmap(), contentDescription = null,
+                            modifier = Modifier.fillMaxSize().graphicsLayer {
+                                scaleX = zoom; scaleY = zoom; translationX = panX; translationY = panY
+                            }, contentScale = ContentScale.Fit)
+                    }
+                }
+            }
+            else -> {
+                val pages = remember(bookId, st.tick) { Books.docxPagesText(f, Books.linesPerPage(ctx)) }
+                val fs = BookReadStyle.sizes[fontIdx]
+                LazyColumn(Modifier.fillMaxSize().background(pal.bg)) {
+                    items(count = pages.size) { idx ->
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                            if (pages.size > 1) {
+                                Text("— صفحة " + num(idx + 1) + " —", fontSize = 12.sp, color = SubText,
+                                    textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp))
+                            }
+                            val lines = pages[idx]
+                            if (lines.isEmpty()) {
+                                Text("مفيش نص في الصفحة دي من الملف", color = SubText, fontSize = 14.sp)
+                            } else {
+                                lines.forEach { ln ->
+                                    Text(ln, fontSize = fs.sp, lineHeight = (fs * 1.9f).sp, color = pal.text,
+                                        textAlign = TextAlign.Start, modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp))
+                                }
+                            }
+                        }
+                    }
+                    item { Spacer(Modifier.height(40.dp)) }
+                }
+            }
+        }
+    }
+
+    if (jumpDlg) {
+        AlertDialog(
+            onDismissRequest = { jumpDlg = false },
+            title = { Text("انتقل إلى صفحة", fontFamily = kufi) },
+            text = {
+                OutlinedTextField(value = jumpText, onValueChange = { jumpText = it.filter { c -> c.isDigit() } },
+                    singleLine = true, label = { Text("رقم الصفحة") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val n = jumpText.toIntOrNull()
+                    if (n != null && n in 1..book.pages) { page = n; resetZoom() }
+                    jumpDlg = false
+                }) { Text("انتقال") }
+            },
+            dismissButton = { TextButton(onClick = { jumpDlg = false }) { Text("إلغاء") } })
     }
 }
 
@@ -440,7 +621,7 @@ private fun renderPdfPage(f: java.io.File, index: Int): Bitmap? = runCatching {
         PdfRenderer(pfd).use { r ->
             if (index < 0 || index >= r.pageCount) return null
             r.openPage(index).use { pg ->
-                val w = 1400
+                val w = 1600
                 val h = (w.toFloat() * pg.height / pg.width).toInt().coerceAtLeast(1)
                 val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
                 bmp.eraseColor(AColor.WHITE)
@@ -455,6 +636,6 @@ private fun decodeImage(f: java.io.File): Bitmap? = runCatching {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(f.absolutePath, bounds)
     var sample = 1
-    while (bounds.outWidth / sample > 2000) sample *= 2
+    while (bounds.outWidth / sample > 2400) sample *= 2
     BitmapFactory.decodeFile(f.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })
 }.getOrNull()

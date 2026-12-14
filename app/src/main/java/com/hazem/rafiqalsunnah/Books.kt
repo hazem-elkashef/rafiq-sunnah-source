@@ -23,6 +23,12 @@ data class Book(val id: Int, val name: String, val pages: Int, val kind: String,
 /** عنصر على رفّ المستخدم: مجلد من مجلدات الشيخ، أو مجلد من عند المستخدم. */
 data class ShelfItem(val id: Int, val name: String, val pages: Int, val kind: String)
 
+/** نتيجة استيراد ملف من الجهاز. */
+sealed class FileImport {
+    data class Ok(val book: Book) : FileImport()
+    data class Bad(val why: String) : FileImport()
+}
+
 object Books {
 
     /** معرّفات مجلدات المستخدم تبدأ من هنا، عشان ما تتعارضش مع أرقام مجلدات الشيخ ١-١٢. */
@@ -76,18 +82,14 @@ object Books {
      * بيضيف مجلد للمستخدم: الاسم وعدد الصفحات مطلوبين، والملف اختياري.
      * بيرجع null لو الاسم فاضي أو عدد الصفحات مش صالح.
      */
-    fun add(ctx: Context, name: String, pages: Int, uri: Uri?): Book? {
+    fun add(ctx: Context, name: String, pages: Int, uri: Uri?, kindHint: String? = null): Book? {
         val nm = name.trim()
         if (nm.isBlank() || pages <= 0) return null
         val id = nextId(ctx)
         var kind = NO_FILE
         if (uri != null) {
-            val mime = runCatching { ctx.contentResolver.getType(uri) }.getOrNull() ?: ""
-            kind = when {
-                mime.contains("pdf") -> "pdf"
-                mime.startsWith("image/") -> "img"
-                else -> "docx"
-            }
+            kind = kindHint ?: kindOf(ctx, uri)
+            if (kind == NO_FILE) return null
             val dst = File(dir(ctx), "$id.${extFor(kind)}")
             val ok = runCatching {
                 ctx.contentResolver.openInputStream(uri)?.use { i -> dst.outputStream().use { o -> i.copyTo(o) } }
@@ -100,20 +102,60 @@ object Books {
     }
 
     /** عدد الصفحات المقترح من الملف نفسه (PDF: صفحاته، صورة: صفحة واحدة، وورد: تقدير بالسطور). */
-    fun suggestedPages(ctx: Context, uri: Uri): Int {
-        val mime = runCatching { ctx.contentResolver.getType(uri) }.getOrNull() ?: ""
-        val tmp = File(dir(ctx), "probe.${when {
-            mime.contains("pdf") -> "pdf"; mime.startsWith("image/") -> "img"; else -> "docx" } }")
+    fun suggestedPages(ctx: Context, uri: Uri): Int = pagesOf(ctx, uri, kindOf(ctx, uri))
+
+    /** اسم الملف زي ما بيتعرض في منتقي الملفات. */
+    fun displayName(ctx: Context, uri: Uri): String = runCatching {
+        ctx.contentResolver.query(uri, null, null, null, null)?.use { c ->
+            val i = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+            if (i >= 0 && c.moveToFirst()) c.getString(i) else null
+        }
+    }.getOrNull() ?: ""
+
+    /** نوع الملف من الـMIME أو من امتداد الاسم لو الـMIME ضايع. NO_FILE = نوع مش مدعوم. */
+    fun kindOf(ctx: Context, uri: Uri): String {
+        val mime = (runCatching { ctx.contentResolver.getType(uri) }.getOrNull() ?: "").lowercase()
+        val nm = displayName(ctx, uri).lowercase()
+        return when {
+            mime.contains("pdf") || nm.endsWith(".pdf") -> "pdf"
+            mime.startsWith("image/") || nm.endsWith(".jpg") || nm.endsWith(".jpeg") ||
+                nm.endsWith(".png") || nm.endsWith(".webp") || nm.endsWith(".bmp") ||
+                nm.endsWith(".heic") || nm.endsWith(".heif") || nm.endsWith(".gif") -> "img"
+            mime.contains("wordprocessingml") || nm.endsWith(".docx") -> "docx"
+            else -> NO_FILE
+        }
+    }
+
+    /** عدد صفحات الملف بنوعه المعروف. */
+    fun pagesOf(ctx: Context, uri: Uri, kind: String): Int {
+        val tmp = File(dir(ctx), "probe." + extFor(kind))
         runCatching {
             ctx.contentResolver.openInputStream(uri)?.use { i -> tmp.outputStream().use { o -> i.copyTo(o) } }
         }
-        val n = when {
-            mime.contains("pdf") -> pdfPages(tmp)
-            mime.startsWith("image/") -> 1
+        val n = when (kind) {
+            "pdf" -> pdfPages(tmp)
+            "img" -> 1
             else -> docxPages(ctx, tmp)
         }
         runCatching { tmp.delete() }
         return n.coerceAtLeast(0)
+    }
+
+    /**
+     * استيراد ملف من أي مكان على الجهاز: النوع والاسم وعدد الصفحات بيتحددوا من الملف نفسه،
+     * والملف بيتنسخ جوه التطبيق فيبقى مقروء من غير إنترنت ومن غير صلاحيات.
+     */
+    fun importFile(ctx: Context, uri: Uri): FileImport {
+        val kind = kindOf(ctx, uri)
+        if (kind == NO_FILE) {
+            return FileImport.Bad("النوع ده مش مدعوم. المسموح: PDF، وورد (docx)، صور.")
+        }
+        val pages = pagesOf(ctx, uri, kind).coerceAtLeast(1)
+        val nm = displayName(ctx, uri).substringBeforeLast('.').trim().ifBlank { "ملف" }
+        val b = add(ctx, nm, pages, uri, kind)
+            ?: return FileImport.Bad("مش عارف أقرا الملف أو أحفظه على الجهاز")
+        if (!b.hasFile) return FileImport.Bad("مش عارف أحفظ الملف على الجهاز")
+        return FileImport.Ok(b)
     }
 
     fun setPages(ctx: Context, id: Int, pages: Int) {
