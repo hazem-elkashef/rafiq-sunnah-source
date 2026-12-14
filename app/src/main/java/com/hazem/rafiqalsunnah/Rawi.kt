@@ -99,6 +99,12 @@ object QuizData {
 
     fun forBook(ctx: Context, v: Int): List<QHadith> = quizPool(ctx).filter { it.v == v }
 
+    /** كل أحاديث الكتاب كما هي في الملف، بما فيها المستبعدة من الاختبار — للقراءة والتسجيل. */
+    fun readingForBook(ctx: Context, v: Int): List<QHadith> = all(ctx).filter { it.v == v }
+
+    /** عدد الأحاديث المستبعدة من الاختبار في كتاب (راويها غير واضح). */
+    fun excludedCount(ctx: Context, v: Int): Int = all(ctx).count { it.v == v && it.x }
+
     fun byKey(ctx: Context, v: Int, p: Int, n: Int): QHadith? =
         all(ctx).firstOrNull { it.v == v && it.p == p && it.n == n }
 }
@@ -395,9 +401,9 @@ fun RawiVolumesScreen(st: AppState, onBack: () -> Unit) {
         RawiBigAction(
             title = "الإجابات الخاطئة",
             sub = if (wrongPool.isEmpty()) {
-                if (answeredAny > 0) "مفيش أخطاء محفوظة · مسجّل " + num(answeredAny) + " حديثًا في الجهاز"
+                if (answeredAny > 0) "مفيش أخطاء محفوظة · مسجّل " + arUnit(answeredAny, "hadith") + " في الجهاز"
                 else "مفيش أخطاء محفوظة — لو أخطأت في حديث هيظهر هنا"
-            } else num(wrongPool.size) + " حديثًا أخطأت في راويها · أعد الاختبار عليها",
+            } else arUnit(wrongPool.size, "hadith") + " أخطأت في راويها · أعد الاختبار عليها",
             color = pal.miss, icon = Icons.Default.Refresh, enabled = wrongPool.isNotEmpty()
         ) {
             if (wrongPool.isNotEmpty()) startQuiz(st, ctx, wrongPool.first().v, "الإجابات الخاطئة", wrongPool, Scr.Rawi)
@@ -407,7 +413,11 @@ fun RawiVolumesScreen(st: AppState, onBack: () -> Unit) {
             val pool = remember(b.v, st.tick) { QuizData.forBook(ctx, b.v) }
             val (g, r, n) = remember(b.v, st.tick) { qs.stats(pool) }
             val sections = remember(b.v, st.tick) { RawiSections.of(ctx, b.v) }
-            RawiBookCard(b.name, num(pool.size) + " حديثًا", g, r, n) {
+            val ex = remember(b.v, st.tick) { QuizData.excludedCount(ctx, b.v) }
+            RawiBookCard(b.name, num(pool.size) + " حديثًا", g, r, n,
+                note = if (ex == 1) "حديث واحد في هذا الكتاب راويه غير واضح، فمستبعد من الاختبار — ومتاح كامل في القراءة."
+                       else if (ex > 1) arUnit(ex, "hadith") + " في هذا الكتاب راويها غير واضح، فمستبعدة من الاختبار — ومتاحة كاملة في القراءة."
+                       else null) {
                 if (sections.size <= 1) startQuiz(st, ctx, b.v, b.name, pool, Scr.Rawi)
                 else { st.rawiBook = b.v; st.go(Scr.RawiBabs) }
             }
@@ -561,13 +571,17 @@ fun RawiStatLine(g: Int, r: Int, n: Int, sizeSp: Int = 13) {
 
 /** بطاقة كتاب في «من الراوي»: الاسم وعدد أحاديثه، وشريط نسبة إجاباتك الصحيحة. */
 @Composable
-fun RawiBookCard(name: String, sub: String, g: Int, r: Int, n: Int, onClick: () -> Unit) {
+fun RawiBookCard(name: String, sub: String, g: Int, r: Int, n: Int, note: String? = null, onClick: () -> Unit) {
     Surface(color = CardBg, shape = RoundedCornerShape(10.dp), shadowElevation = 1.dp,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 5.dp).clickable { onClick() }) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 11.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(name, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = TextDark, modifier = Modifier.weight(1f))
                 Text(sub, fontSize = 12.sp, color = SubText)
+            }
+            if (note != null) {
+                Spacer(Modifier.height(6.dp))
+                Text(note, fontSize = 12.sp, color = SubStrong, lineHeight = 18.sp)
             }
             Spacer(Modifier.height(9.dp))
             StateBar(g = g, r = r, n = n, height = 14)

@@ -197,6 +197,11 @@ fun arCount(n: Int, one: String, two: String, few: String, many: String): String
     else -> num(n) + " " + many
 }
 
+/** العدد مع وحدة الحفظ (صفحة/حديث) بصيغة الجمع الصحيحة. */
+fun arUnit(n: Int, unit: String): String = if (unit == "page")
+    arCount(n, "صفحة واحدة", "صفحتان", "صفحات", "صفحة")
+else arCount(n, "حديث واحد", "حديثان", "أحاديث", "حديثًا")
+
 fun num(n: Int): String = n.toString().map { if (it in '0'..'9') AR[it - '0'] else it }.joinToString("")
 fun hhmm(h: Int): String = "${num(h)}:٠٠"
 /** ١٢ ساعة بصيغة ص/م. */
@@ -699,7 +704,7 @@ fun HomeScreen(st: AppState, data: Map<Long, PageRec>, today: Long, onMenu: () -
     // الكتب الثلاثة بنفس وحدة الحفظ المختارة: هي أساس اللوحة، لا مجلداته وحدها
     val three = remember(unit, st.tick, today) {
         RawiCatalog.books.map { bk ->
-            Triple(bk, bookRows(QuizData.forBook(ctx, bk.v), bk.v, unit, rp.perPage, bdata, today), 0)
+            Triple(bk, bookRows(QuizData.readingForBook(ctx, bk.v), bk.v, unit, rp.perPage, bdata, today), 0)
         }
     }
     val ownBooks = remember(st.tick) { Books.list(ctx) }
@@ -957,7 +962,7 @@ fun StateListScreen(st: AppState, data: Map<Long, PageRec>, today: Long, mode: I
     val bdataL = remember(st.tick) { st.store.bookSnapshot() }
     val bookList = remember(mode, st.tick, today) {
         RawiCatalog.books.flatMap { bk ->
-            bookRows(QuizData.forBook(ctx, bk.v), bk.v, unitL, rpL.perPage, bdataL, today)
+            bookRows(QuizData.readingForBook(ctx, bk.v), bk.v, unitL, rpL.perPage, bdataL, today)
                 .filter { r ->
                     val rec = r.rec
                     when (mode) {
@@ -1054,7 +1059,7 @@ fun PickerScreen(st: AppState, data: Map<Long, PageRec>, today: Long, onBack: ()
             fontSize = 13.sp, color = SubText, lineHeight = 19.sp, modifier = Modifier.padding(bottom = 6.dp))
         SectionHeader("الكتب الثلاثة")
         RawiCatalog.books.forEach { bk ->
-            val rows = remember(bk.v, unit, st.tick) { bookRows(QuizData.forBook(ctx, bk.v), bk.v, unit, rp.perPage, bdata, today) }
+            val rows = remember(bk.v, unit, st.tick) { bookRows(QuizData.readingForBook(ctx, bk.v), bk.v, unit, rp.perPage, bdata, today) }
             val g = rows.count { it.rec != null && !it.rec.overdue(today) }
             val r = rows.count { it.rec != null && it.rec.overdue(today) }
             val n = rows.count { it.rec == null }
@@ -1250,7 +1255,7 @@ fun VolumeScreen(st: AppState, data: Map<Long, PageRec>, today: Long, volNum: In
                 }
                 if (fromDue && selected.isNotEmpty()) Text("الصفحات المستحقة محدَّدة — راجعها ثم اضغط «مراجعة» تحت",
                     fontSize = 12.sp, color = pal.miss, modifier = Modifier.padding(bottom = 3.dp))
-                if (selected.isNotEmpty()) Text("محدَّد: ${num(selected.size)} صفحة", fontSize = 13.sp, color = tint(Color(0xFF1565C0)))
+                if (selected.isNotEmpty()) Text("محدَّد: " + arUnit(selected.size, "page"), fontSize = 13.sp, color = tint(Color(0xFF1565C0)))
                 else Text("اضغط مطوّلًا على صفحة ثم اسحب لتحديد عدة صفحات", fontSize = 12.sp, color = SubText)
             }
         }
@@ -1391,7 +1396,7 @@ fun ScheduleScreen(st: AppState, data: Map<Long, PageRec>, today: Long, onBack: 
     val bookDue = remember(tab, st.tick, today) {
         val out = ArrayList<Triple<Int, Long, Int>>()
         RawiCatalog.books.forEach { bk ->
-            val recs = bookRows(QuizData.forBook(ctx, bk.v), bk.v, unitS, rpS.perPage, bdataS, today)
+            val recs = bookRows(QuizData.readingForBook(ctx, bk.v), bk.v, unitS, rpS.perPage, bdataS, today)
                 .mapNotNull { it.rec }.filter { !it.finished }
             recs.groupBy { dayStart(it.nextRev()) }.forEach { (day, l) ->
                 val keep = when (tab) {
@@ -1497,7 +1502,7 @@ fun EstimatorScreen(st: AppState, data: Map<Long, PageRec>, today: Long, onBack:
     var bookUnitsTotal = 0
     var bookUnitsDone = 0
     RawiCatalog.books.forEach { b ->
-        val pool = remember(b.v) { QuizData.forBook(ctxE, b.v) }
+        val pool = remember(b.v) { QuizData.readingForBook(ctxE, b.v) }
         val rows = remember(b.v, bookUnit, st.tick, scope) {
             bookRows(pool, b.v, bookUnit, rpE.perPage, bdata, today)
                 .filter { row -> row.hadiths.any { n -> pool.firstOrNull { it.n == n }?.let { h -> scope.allows(b.v, h.k, h.b) } ?: true } }
@@ -1587,10 +1592,10 @@ fun EstimatorScreen(st: AppState, data: Map<Long, PageRec>, today: Long, onBack:
                 Spacer(Modifier.height(14.dp))
                 Text("تاريخ الختم المتوقع", fontSize = 14.sp, color = SubText)
                 Text(fmtDate(endDate), fontSize = 24.sp, fontWeight = FontWeight.Bold, color = pal.mem)
-                Text("${num(days)} يومًا · ${num(remaining)} " + unitWord + " متبقية", fontSize = 14.sp, color = TextDark)
-                Text("بمعدل ${num(perDay)} " + unitWord + " في ${unit}", fontSize = 14.sp, color = SubText)
+                Text(arCount(days, "يوم واحد", "يومان", "أيام", "يومًا") + " · " + arUnit(remaining, unit) + " متبقية", fontSize = 14.sp, color = TextDark)
+                Text("بمعدل " + arUnit(perDay, unit) + " في " + unit, fontSize = 14.sp, color = SubText)
                 if (Books.totalPages(ctxE) > 0) {
-                    Text("منها " + num(Books.totalPages(ctxE)) + " صفحة في مجلداتك", fontSize = 13.sp, color = SubText)
+                    Text("منها " + arUnit(Books.totalPages(ctxE), "page") + " في مجلداتك", fontSize = 13.sp, color = SubText)
                 }
             }
         }
@@ -1893,9 +1898,6 @@ fun SettingsScreenBody(st: AppState, onBack: () -> Unit) {
         SettingRow("استثناء من تحسين البطارية", if (battOk) "مُستثنى" else "غير مُستثنى", onClick = { openBatterySettings(ctx) }, icon = Icons.Default.BatteryChargingFull, iconTint = tint(Color(0xFF2E7D32)))
         Text("بعض الأجهزة تؤخّر التنبيهات لتوفير البطارية؛ الاستثناء يجعلها تصل في وقتها. اختياري.",
             fontSize = 15.sp, fontFamily = LocalKufi.current, color = SubStrong, modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp))
-
-        SectionHeader("اللغة")
-        SettingRow("لغة الإظهار", "العربية", icon = Icons.Default.Translate, iconTint = tint(Color(0xFF00695C)))
 
         SectionHeader("المظهر")
         SettingRow("الوضع", when (st.store.themeMode) { 1 -> "ليلي"; 2 -> "حسب النظام"; else -> "نهاري" }, onClick = { themeDlg = true }, icon = Icons.Default.DarkMode, iconTint = tint(Color(0xFF6A1B9A)))

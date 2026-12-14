@@ -7,31 +7,45 @@ import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Mail
+import androidx.compose.material.icons.filled.Whatsapp
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 
 /** اسم الملف زي ما بيتعرض في منتقي الملفات. */
 private fun displayName(ctx: Context, uri: Uri): String? = try {
@@ -157,55 +171,58 @@ fun ImportDialog(st: AppState, onClose: () -> Unit) {
     if (openVol > 0) WordViewDialog(openVol) { openVol = 0 }
 }
 
-/** بيانات الدعم اللي بتظهر في شاشة الترحيب. لازم تتعبأ قبل البناء وإلا الشاشة مش هتظهر. */
-object SupportContacts {
-    const val WHATSAPP = ""
-    const val EMAIL = ""
-}
-
-private fun openLink(ctx: Context, url: String) {
-    try {
-        ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-    } catch (e: Exception) {
-        // مفيش تطبيق يفتح اللينك
-    }
-}
-
-/** شاشة أول استخدام: رسالة دعم وزرارين، واتساب وميل. بتظهر مرة واحدة بس. */
+/** شاشة أول استخدام: رسالة دعم وزرارين بأيقونتين — واتساب وميل — من غير ما يظهر رقم ولا عنوان. بتظهر مرة واحدة بس. */
 @Composable
 fun WelcomeDialog() {
     val ctx = LocalContext.current
-    val pal = LocalPal.current
     val sp = remember { ctx.getSharedPreferences("rafiq_app", Context.MODE_PRIVATE) }
     var show by remember { mutableStateOf(!sp.getBoolean("welcome_seen", false)) }
-    if (!show || SupportContacts.WHATSAPP.isBlank() || SupportContacts.EMAIL.isBlank()) return
+    if (!show) return
     fun close() {
         sp.edit().putBoolean("welcome_seen", true).apply()
         show = false
     }
-    AlertDialog(
-        onDismissRequest = { close() },
-        containerColor = pal.card, titleContentColor = pal.text, textContentColor = pal.text,
-        title = { Text("أهلًا بيك في رفيق حفظ السُّنَّة", fontFamily = LocalKufi.current) },
-        text = {
-            Column {
-                Text("لو احتجت مساعدة في تنزيل ملفات المجلدات أو استيرادها، كلّمنا على واتساب أو ابعتلنا ميل.",
-                    fontSize = 16.sp, fontFamily = LocalKufi.current, color = pal.text)
-                Spacer(Modifier.height(10.dp))
-                Text("الاستيراد من «الإعدادات ← تحميل الملفات».",
-                    fontSize = 14.sp, fontFamily = LocalKufi.current, color = SubText)
+    Dialog(onDismissRequest = { close() }) { WelcomeCard(onClose = { close() }) }
+}
+
+/** جسم شاشة الترحيب. الكومبوزابل دي هي اللي بتترسم في التطبيق وفي صورة المراجعة، فالشكل واحد. */
+@Composable
+fun WelcomeCard(onClose: () -> Unit, modifier: Modifier = Modifier) {
+    val ctx = LocalContext.current
+    val pal = LocalPal.current
+    Surface(color = pal.card, shape = RoundedCornerShape(22.dp), shadowElevation = 10.dp,
+        modifier = modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+        Column(Modifier.padding(horizontal = 20.dp, vertical = 22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("أهلًا بيك في رفيق حفظ السُّنَّة", fontSize = 21.sp, fontWeight = FontWeight.Bold,
+                fontFamily = LocalKufi.current, color = pal.text, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(14.dp))
+            Text("لو عندك كتاب أو ملف عايز تحفظه، استورده من «مجلداتي» ← «استيراد ملف من الجهاز».",
+                fontSize = 16.sp, fontFamily = LocalKufi.current, color = pal.text, textAlign = TextAlign.Center, lineHeight = 27.sp)
+            Spacer(Modifier.height(10.dp))
+            Text("ولو احتجت مساعدة، كلّمنا على واتساب أو ابعتلنا ميل.", fontSize = 15.sp,
+                fontFamily = LocalKufi.current, color = SubText, textAlign = TextAlign.Center, lineHeight = 24.sp)
+            Spacer(Modifier.height(20.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(22.dp)) {
+                ContactIcon(Icons.Default.Whatsapp, "واتساب", Color(0xFF25D366)) { About.openWhatsApp(ctx) }
+                ContactIcon(Icons.Default.Mail, "ميل", Color(0xFF1565C0)) { About.openMail(ctx) }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = { openLink(ctx, "https://wa.me/" + SupportContacts.WHATSAPP) }) {
-                Text("واتساب", fontFamily = LocalKufi.current, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(18.dp))
+            TextButton(onClick = onClose) {
+                Text("إغلاق", fontSize = 16.sp, fontWeight = FontWeight.Bold, fontFamily = LocalKufi.current)
             }
-        },
-        dismissButton = {
-            TextButton(onClick = {
-                val i = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:" + SupportContacts.EMAIL))
-                try { ctx.startActivity(i) } catch (e: Exception) { }
-            }) { Text("ميل", fontFamily = LocalKufi.current) }
-            TextButton(onClick = { close() }) { Text("إغلاق", fontFamily = LocalKufi.current) }
-        })
+        }
+    }
+}
+
+@Composable
+private fun ContactIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, color: Color, onClick: () -> Unit) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable { onClick() }) {
+        Surface(color = color, shape = CircleShape, modifier = Modifier.size(66.dp)) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(36.dp))
+            }
+        }
+        Spacer(Modifier.height(7.dp))
+        Text(label, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = color, fontFamily = LocalKufi.current)
+    }
 }

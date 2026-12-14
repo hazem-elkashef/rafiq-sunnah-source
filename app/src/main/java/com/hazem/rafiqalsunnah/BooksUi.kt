@@ -329,7 +329,7 @@ fun BookPagesScreen(st: AppState, data: Map<Long, PageRec>, today: Long, bookId:
                 }
                 if (fromDue && selected.isNotEmpty()) Text("الصفحات المستحقة محدَّدة — راجعها ثم اضغط «مراجعة» تحت",
                     fontSize = 12.sp, color = pal.miss, modifier = Modifier.padding(bottom = 3.dp))
-                if (selected.isNotEmpty()) Text("محدَّد: ${num(selected.size)} صفحة", fontSize = 13.sp, color = tint(Color(0xFF1565C0)))
+                if (selected.isNotEmpty()) Text("محدَّد: " + arUnit(selected.size, "page"), fontSize = 13.sp, color = tint(Color(0xFF1565C0)))
                 else Text("اضغط مطوّلًا على صفحة ثم اسحب لتحديد عدة صفحات", fontSize = 12.sp, color = SubText)
             }
         }

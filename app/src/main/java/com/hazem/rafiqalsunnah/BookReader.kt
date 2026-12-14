@@ -207,7 +207,7 @@ fun ReaderBody(st: AppState, bookV: Int, startHadith: Int, onJump: (Int) -> Unit
     val pal = LocalPal.current
     val rp = remember { ReaderPrefs(ctx) }
     val bookName = RawiCatalog.nameOf(bookV)
-    val pool = remember(bookV) { QuizData.forBook(ctx, bookV) }
+    val pool = remember(bookV) { QuizData.readingForBook(ctx, bookV) }
     var fs by remember { mutableStateOf(rp.fontSize) }
     var paper by remember { mutableStateOf(rp.paper) }
     var ink by remember { mutableStateOf(rp.ink) }
@@ -579,10 +579,10 @@ fun ReadPickScreen(st: AppState, onBack: () -> Unit) {
         val bdata = remember(st.tick) { st.store.bookSnapshot() }
         val today = remember { dayStart(System.currentTimeMillis()) }
         RawiCatalog.books.forEach { bk ->
-            val count = remember(bk.v) { QuizData.forBook(ctx, bk.v).size }
+            val count = remember(bk.v) { QuizData.readingForBook(ctx, bk.v).size }
             val last = remember(bk.v) { rp.lastHadith(bk.v) }
             // نفس شريط شاشة التسجيل والثلاثة أعداد، حتى يقرأ حالته من المكانين بالشكل نفسه
-            val rows = remember(bk.v, unit, st.tick) { bookRows(QuizData.forBook(ctx, bk.v), bk.v, unit, rp.perPage, bdata, today) }
+            val rows = remember(bk.v, unit, st.tick) { bookRows(QuizData.readingForBook(ctx, bk.v), bk.v, unit, rp.perPage, bdata, today) }
             val g = rows.count { it.rec != null && !it.rec.overdue(today) }
             val r = rows.count { it.rec != null && it.rec.overdue(today) }
             val n = rows.count { it.rec == null }
@@ -619,7 +619,7 @@ fun BookOpenCard(bookV: Int, name: String, onClick: () -> Unit) {
     val ctx = LocalContext.current
     val pal = LocalPal.current
     val rp = remember { ReaderPrefs(ctx) }
-    val count = remember(bookV) { QuizData.forBook(ctx, bookV).size }
+    val count = remember(bookV) { QuizData.readingForBook(ctx, bookV).size }
     val last = remember(bookV) { rp.lastHadith(bookV) }
     Surface(color = CardBg, shape = RoundedCornerShape(10.dp), shadowElevation = 1.dp,
         modifier = Modifier.fillMaxWidth().clickable { onClick() }) {

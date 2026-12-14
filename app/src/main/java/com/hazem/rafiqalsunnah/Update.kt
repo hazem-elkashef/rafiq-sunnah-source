@@ -156,6 +156,6 @@ fun UpdateChecker() {
                 }
             }) { Text("تنزيل التحديث") }
         },
-        dismissButton = { if (!forced) TextButton(enabled = !busy, onClick = { dismissed = true }) { Text("لاحقاً") } }
+        dismissButton = { if (!forced) TextButton(enabled = !busy, onClick = { dismissed = true }) { Text("لاحقًا") } }
     )
 }

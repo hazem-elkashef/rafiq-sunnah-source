@@ -97,7 +97,7 @@ fun BookRecordScreen(st: AppState, data: Map<Long, PageRec>, today: Long, onBack
     val rp = remember { ReaderPrefs(ctx) }
     val unit = st.store.unit
     val per = rp.perPage
-    val allPool = remember(book) { QuizData.forBook(ctx, book) }
+    val allPool = remember(book) { QuizData.readingForBook(ctx, book) }
     val sections = remember(book) { RawiSections.of(ctx, book) }
     var secIdx by remember(book) { mutableStateOf(-1) }
     var secDlg by remember { mutableStateOf(false) }
@@ -171,7 +171,7 @@ fun BookRecordScreen(st: AppState, data: Map<Long, PageRec>, today: Long, onBack
                         }
                     }
                 }
-                if (selected.isNotEmpty()) Text("محدَّد: " + num(selected.size) + (if (unit == "page") " صفحة" else " حديثًا"),
+                if (selected.isNotEmpty()) Text("محدَّد: " + arUnit(selected.size, unit),
                     fontSize = 13.sp, color = tint(Color(0xFF1565C0)))
                 else Text("اضغط مطوّلًا على صف ثم اسحب لتحديد عدة صفوف", fontSize = 12.sp, color = SubText)
             }
