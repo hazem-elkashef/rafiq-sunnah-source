@@ -98,7 +98,12 @@ fun BookRecordScreen(st: AppState, data: Map<Long, PageRec>, today: Long, onBack
     val rp = remember { ReaderPrefs(ctx) }
     val unit = st.store.unit
     val per = rp.perPage
-    val allPool = remember(book) { QuizData.readingForBook(ctx, book) }
+    // فلتر نصّي عام (اسم كتاب أو راوٍ أو كلمة في الحديث) — نفس فلتر «القراءة والحفظ»
+    var filterQ by remember { mutableStateOf(rp.filter) }
+    val rawPool = remember(book) { QuizData.readingForBook(ctx, book) }
+    val allPool = remember(book, filterQ) {
+        if (filterQ.isBlank()) rawPool else SearchIndex.search(ctx, book, filterQ)
+    }
     val sections = remember(book) { RawiSections.of(ctx, book) }
     var secIdx by remember(book) { mutableStateOf(-1) }
     var secDlg by remember { mutableStateOf(false) }
@@ -157,6 +162,20 @@ fun BookRecordScreen(st: AppState, data: Map<Long, PageRec>, today: Long, onBack
                             Spacer(Modifier.height(2.dp))
                             Text("اختر بابًا واحدًا لتسجّل فيه وحده، أو اتركه على الكتاب كله.",
                                 fontSize = 11.sp, color = SubText)
+                            if (filterQ.isNotBlank()) {
+                                Spacer(Modifier.height(6.dp))
+                                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                                    .background(pal.mem.copy(alpha = 0.14f))
+                                    .padding(start = 10.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Default.Search, contentDescription = null, tint = pal.mem, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("فلتر: " + filterQ + " · " + num(allPool.count { it.n > 0 }) + " حديثًا",
+                                        fontSize = 12.sp, fontWeight = FontWeight.Bold, color = pal.mem,
+                                        maxLines = 1, modifier = Modifier.weight(1f))
+                                    TextButton(onClick = { rp.filter = ""; filterQ = "" }) { Text("مسح", fontSize = 12.sp) }
+                                }
+                            }
                         }
                     }
                     Box {
@@ -242,7 +261,9 @@ fun BookRecordScreen(st: AppState, data: Map<Long, PageRec>, today: Long, onBack
             }
             item { Spacer(Modifier.height(90.dp)) }
         }
-        val lastReg = hadithsOf(selected).mapNotNull { data[bpkey(book, it)]?.memAt }.maxOrNull()
+        // بلا تحديد: آخر تسجيل في الكتاب كله (نفس منطق شاشتي المجلدات وكتبي)
+        val lastReg = (if (selected.isNotEmpty()) hadithsOf(selected) else rows.flatMap { it.hadiths })
+            .mapNotNull { data[bpkey(book, it)]?.memAt }.maxOrNull()
         Surface(shadowElevation = 8.dp, color = CardBg) {
             Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(10.dp)) {
                 Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -339,7 +360,7 @@ fun ScopeSel.allows(bk: Int, k: String, b: String): Boolean {
 /** ملخّص النطاق بكلمات: ما الذي يشمله الآن. */
 fun ScopeSel.summary(books: List<Pair<Int, String>>, sectionsOf: (Int) -> List<RawiSection>): String {
     val picked = if (books.isEmpty()) emptyList() else books.filter { this.books.contains(it.first) }
-    if (books.isEmpty() || picked.size == books.size) return "كل الكتب الثلاثة"
+    if (this.books.isEmpty() || picked.size == books.size) return "كل الكتب الثلاثة"
     if (picked.size == 1) {
         val bk = picked.first()
         val secs = this.babs[bk.first].orEmpty()

@@ -3,6 +3,10 @@ package com.hazem.rafiqalsunnah
 import android.content.Context
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -75,6 +79,53 @@ class ReaderPrefs(ctx: Context) {
     /** موضع واحد محفوظ لكل كتاب. العلامة الجديدة تحلّ محل القديمة. */
     fun mark(book: Int): Int = sp.getInt("mk:$book", 0)
     fun setMark(book: Int, n: Int) { sp.edit().putInt("mk:$book", n).apply() }
+
+    /** فلتر القراءة النصّي: يفضل مطبّقًا على الكتب الثلاثة حتى يُمسح. نصّ فارغ = بلا فلتر. */
+    var filter: String
+        get() = sp.getString("flt", "") ?: ""
+        set(v) { sp.edit().putString("flt", v).apply() }
+}
+
+/** تطبيع عربي للبحث: بلا تشكيل ولا تطويل، والهمزات والألف والياء والتاء المربوطة موحّدة. */
+fun normAr(s: String): String {
+    val sb = StringBuilder(s.length)
+    for (ch in s) {
+        when (ch) {
+            in '\u064B'..'\u0652', '\u0670', '\u0640', '\u0653', '\u0654', '\u0655', '\u06DF' -> {}
+            'أ', 'إ', 'آ', 'ٱ' -> sb.append('ا')
+            'ى', 'ئ' -> sb.append('ي')
+            'ؤ' -> sb.append('و')
+            'ة' -> sb.append('ه')
+            'ء' -> {}
+            else -> sb.append(ch)
+        }
+    }
+    return sb.toString().trim()
+}
+
+/** فهرس بحث واحد للكتاب: نص كل حديث مطبَّعًا مرة واحدة، ويُعاد استخدامه في القارئ وفي شاشة القراءة. */
+object SearchIndex {
+    private val cache = HashMap<Int, List<Pair<QHadith, String>>>()
+
+    fun of(ctx: Context, v: Int): List<Pair<QHadith, String>> = cache.getOrPut(v) {
+        QuizData.readingForBook(ctx, v).map { h ->
+            h to normAr(listOf(h.m, h.h, h.k, h.b, h.s, h.sf).joinToString("\u0001"))
+        }
+    }
+
+    /** الأحاديث المطابقة لكلمة، بترتيب الكتاب. */
+    fun search(ctx: Context, v: Int, q: String): List<QHadith> {
+        val n = normAr(q)
+        if (n.isEmpty()) return emptyList()
+        return of(ctx, v).filter { it.second.contains(n) }.map { it.first }
+    }
+
+    /** عدد الأحاديث المطابقة (نفس الدالة، بلا بناء قائمة). */
+    fun count(ctx: Context, v: Int, q: String): Int {
+        val n = normAr(q)
+        if (n.isEmpty()) return 0
+        return of(ctx, v).count { it.second.contains(n) }
+    }
 }
 
 /** لون الورق. */
@@ -109,7 +160,8 @@ private fun BabBar(kitab: String, inkC: Color, pal: Pal, paper: Int) {
     Column(Modifier.fillMaxWidth()) {
         Box(Modifier.fillMaxWidth().background(if (paper == 2) Color(0xFF241F1A) else Color(0xFFF3EAD9))
             .padding(horizontal = 14.dp, vertical = 7.dp)) {
-            Text(kitab, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = inkC, maxLines = 1)
+            Text(kitab, fontSize = 16.sp, fontFamily = rememberDisplayFont(), fontWeight = FontWeight.Bold,
+                color = inkC, maxLines = 1)
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(pal.line))
     }
@@ -348,13 +400,34 @@ fun buildIndexRows(pool: List<QHadith>, bookName: String): List<IndexRow> {
 @Composable
 fun BookIndexList(rows: List<IndexRow>, onPick: (IndexRow) -> Unit, modifier: Modifier = Modifier) {
     val pal = LocalPal.current
-    Column(modifier.fillMaxWidth().heightIn(min = 220.dp, max = 420.dp).verticalScroll(rememberScrollState())) {
-        rows.forEach { row ->
-            Column(Modifier.fillMaxWidth().clickable { onPick(row) }.padding(vertical = 10.dp)) {
-                Text(row.label, fontSize = 14.sp, color = TextDark, maxLines = 2)
-                Text(row.sub, fontSize = 12.sp, color = SubText, modifier = Modifier.padding(top = 2.dp))
+    val state = rememberLazyListState()
+    Box(modifier.fillMaxWidth().heightIn(min = 220.dp, max = 420.dp)) {
+        LazyColumn(state = state, modifier = Modifier.fillMaxSize().padding(end = 9.dp)) {
+            items(count = rows.size) { i ->
+                val row = rows[i]
+                Column(Modifier.fillMaxWidth().clickable { onPick(row) }.padding(vertical = 10.dp)) {
+                    Text(row.label, fontSize = 14.sp, color = TextDark, maxLines = 2)
+                    Text(row.sub, fontSize = 12.sp, color = SubText, modifier = Modifier.padding(top = 2.dp))
+                }
+                Box(Modifier.fillMaxWidth().height(1.dp).background(pal.line))
             }
-            Box(Modifier.fillMaxWidth().height(1.dp).background(pal.line))
+        }
+        // مسطرة تمرير: المسار كامل، والمقبض بحجم ما هو ظاهر ومكانه من أول صف ظاهر
+        val info = state.layoutInfo
+        val total = info.totalItemsCount
+        if (total > 0) {
+            val visible = info.visibleItemsInfo.size.coerceAtLeast(1)
+            val first = info.visibleItemsInfo.firstOrNull()?.index ?: 0
+            Canvas(Modifier.align(Alignment.CenterEnd).width(5.dp).fillMaxHeight()) {
+                val frac = (visible.toFloat() / total).coerceIn(0.08f, 1f)
+                val thumbH = size.height * frac
+                val maxFirst = (total - visible).coerceAtLeast(1)
+                val y = (size.height - thumbH) * (first.toFloat() / maxFirst).coerceIn(0f, 1f)
+                drawRoundRect(color = pal.line, topLeft = Offset(0f, 0f), size = Size(size.width, size.height),
+                    cornerRadius = CornerRadius(size.width / 2f))
+                drawRoundRect(color = pal.mem, topLeft = Offset(0f, y), size = Size(size.width, thumbH),
+                    cornerRadius = CornerRadius(size.width / 2f))
+            }
         }
     }
 }
@@ -388,7 +461,12 @@ fun ReaderBody(st: AppState, bookV: Int, startHadith: Int, onJump: (Int) -> Unit
     val pal = LocalPal.current
     val rp = remember { ReaderPrefs(ctx) }
     val bookName = RawiCatalog.nameOf(bookV)
-    val pool = remember(bookV) { QuizData.readingForBook(ctx, bookV) }
+    val allPool = remember(bookV) { QuizData.readingForBook(ctx, bookV) }
+    // فلتر القراءة: نص واحد يطبّق على الكتب الثلاثة، ويبقى حتى يُمسح (شاشة «القراءة والحفظ»)
+    var filterQ by remember { mutableStateOf(rp.filter) }
+    val pool = remember(bookV, filterQ) {
+        if (filterQ.isBlank()) allPool else SearchIndex.search(ctx, bookV, filterQ)
+    }
     var fs by remember { mutableStateOf(rp.fontSize) }
     var paper by remember { mutableStateOf(rp.paper) }
     var ink by remember { mutableStateOf(rp.ink) }
@@ -408,7 +486,12 @@ fun ReaderBody(st: AppState, bookV: Int, startHadith: Int, onJump: (Int) -> Unit
     val current by remember(pageMode, pageIdx) {
         derivedStateOf {
             if (pageMode) pages.getOrNull(pageIdx)?.firstOrNull()?.n ?: 0
-            else pool.getOrNull(listState.firstVisibleItemIndex)?.n ?: 0
+            else {
+                // الموضع الحالي = أول عنصر ظاهر بالكامل، لا العنصر المقطوع من فوق
+                val info = listState.layoutInfo.visibleItemsInfo
+                val top = info.firstOrNull { it.offset >= 0 } ?: info.firstOrNull()
+                pool.getOrNull(top?.index ?: 0)?.n ?: 0
+            }
         }
     }
     var marked by remember { mutableStateOf(rp.mark(bookV)) }
@@ -416,13 +499,25 @@ fun ReaderBody(st: AppState, bookV: Int, startHadith: Int, onJump: (Int) -> Unit
     val focusHadith = startHadith
     DisposableEffect(Unit) {
         onDispose {
-            val first = listState.firstVisibleItemIndex
-            pool.getOrNull(first)?.let { rp.setLastHadith(bookV, it.n) }
+            val info = listState.layoutInfo.visibleItemsInfo
+            val top = info.firstOrNull { it.offset >= 0 } ?: info.firstOrNull()
+            pool.getOrNull(top?.index ?: 0)?.let { rp.setLastHadith(bookV, it.n) }
         }
     }
     if (pool.isEmpty()) {
         AppBar(bookName.ifBlank { "الكتاب" }, onBack = onBack)
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("الكتاب مش موجود", color = SubText) }
+        Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    if (filterQ.isNotBlank()) "مفيش حديث في الكتاب ده فيه «" + filterQ + "»" else "الكتاب مش موجود",
+                    fontSize = 15.sp, fontWeight = FontWeight.Bold, color = TextDark, textAlign = TextAlign.Center
+                )
+                if (filterQ.isNotBlank()) {
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedButton(onClick = { rp.filter = ""; filterQ = "" }) { Text("مسح الفلتر") }
+                }
+            }
+        }
         return
     }
     val bg = paperBg(paper, pal)
@@ -430,6 +525,17 @@ fun ReaderBody(st: AppState, bookV: Int, startHadith: Int, onJump: (Int) -> Unit
     val softC = if (paper == 2) Color(0xFFB9AF9E) else SubText
     AppBar(bookName, onBack = onBack, kufiTitle = true, icon = Icons.Default.MenuBook)
     Column(Modifier.fillMaxSize()) {
+        // الفلتر ظاهر دايمًا ما دام شغّال، ومعه «مسح» — عشان ما يفتكرش إن الكتاب ناقص
+        if (filterQ.isNotBlank()) {
+            Row(Modifier.fillMaxWidth().background(pal.mem.copy(alpha = 0.14f))
+                .padding(start = 12.dp, end = 6.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.Search, contentDescription = null, tint = pal.mem, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("فلتر: " + filterQ + " · " + num(pool.size) + " حديثًا", fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold, color = pal.mem, maxLines = 1, modifier = Modifier.weight(1f))
+                TextButton(onClick = { rp.filter = ""; filterQ = "" }) { Text("مسح", fontSize = 12.sp) }
+            }
+        }
         Surface(color = CardBg, modifier = Modifier.fillMaxWidth(), shadowElevation = 1.dp) {
             Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
                 // شريط التحكم: كل حاجة زرار واضح، وحجم «أ» نفسه بيتغيّر مع الحجم المختار
@@ -468,7 +574,7 @@ fun ReaderBody(st: AppState, bookV: Int, startHadith: Int, onJump: (Int) -> Unit
                         contentPadding = PaddingValues(horizontal = 10.dp)) {
                         Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(17.dp))
                         Spacer(Modifier.width(3.dp))
-                        Text("انتقل إلى حديث", fontSize = 13.sp)
+                        Text("بحث في الكتاب", fontSize = 13.sp)
                     }
                     Spacer(Modifier.width(6.dp))
                     OutlinedButton(onClick = { st.go(Scr.BookRecord) }, modifier = Modifier.height(42.dp),
@@ -554,6 +660,15 @@ fun ReaderBody(st: AppState, bookV: Int, startHadith: Int, onJump: (Int) -> Unit
                                 Text("الحديث " + num(h.n), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = pal.mem)
                                 Spacer(Modifier.weight(1f))
                                 if (ActionsProto == 1) HadithActions(h, bookName, softC, true)
+                                IconButton(onClick = { rp.setMark(bookV, h.n); marked = h.n },
+                                    modifier = Modifier.size(34.dp)) {
+                                    Icon(
+                                        if (h.n == marked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
+                                        contentDescription = "علّم موضعي على الحديث " + num(h.n),
+                                        tint = if (h.n == marked) pal.mem else softC,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
                                 if (h.n == marked) {
                                     Row(Modifier.background(pal.mem, RoundedCornerShape(20.dp))
                                         .padding(horizontal = 8.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -587,7 +702,11 @@ fun ReaderBody(st: AppState, bookV: Int, startHadith: Int, onJump: (Int) -> Unit
             }
         } else {
             val curRec by remember {
-                derivedStateOf { pool.getOrNull(listState.firstVisibleItemIndex) }
+                derivedStateOf {
+                    val info = listState.layoutInfo.visibleItemsInfo
+                    val top = info.firstOrNull { it.offset >= 0 } ?: info.firstOrNull()
+                    pool.getOrNull(top?.index ?: 0)
+                }
             }
             BabBar(curRec?.k ?: "", inkC, pal, paper)
             LazyColumn(Modifier.weight(1f).background(bg), state = listState) {
@@ -617,6 +736,15 @@ fun ReaderBody(st: AppState, bookV: Int, startHadith: Int, onJump: (Int) -> Unit
                             Text("الحديث " + num(h.n), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = pal.mem)
                             Spacer(Modifier.weight(1f))
                             if (ActionsProto == 1) HadithActions(h, bookName, softC, true)
+                            IconButton(onClick = { rp.setMark(bookV, h.n); marked = h.n },
+                                modifier = Modifier.size(34.dp)) {
+                                Icon(
+                                    if (h.n == marked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
+                                    contentDescription = "علّم موضعي على الحديث " + num(h.n),
+                                    tint = if (h.n == marked) pal.mem else softC,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                             if (h.n == marked) {
                                 Row(Modifier.background(pal.mem, RoundedCornerShape(20.dp))
                                     .padding(horizontal = 8.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -657,8 +785,8 @@ fun ReaderBody(st: AppState, bookV: Int, startHadith: Int, onJump: (Int) -> Unit
                     Text("مفيش فهرس للكتاب ده", fontSize = 14.sp, color = SubText)
                 } else {
                     BookIndexList(indexRows, onPick = { row ->
-                        st.readerHadith = row.n
                         idxDlg = false
+                        onJump(row.n)
                     })
                 }
             },
@@ -707,34 +835,48 @@ fun ReaderBody(st: AppState, bookV: Int, startHadith: Int, onJump: (Int) -> Unit
     }
     if (jumpDlg) {
         var txt by remember { mutableStateOf("") }
+        val q = txt.trim()
+        val results = remember(q, pool) {
+            when {
+                q.isEmpty() -> emptyList()
+                q.all { it.isDigit() } -> pool.filter { it.n > 0 && it.n.toString().startsWith(q) }.take(60)
+                else -> pool.filter {
+                    it.n > 0 && normAr(it.m + "\u0001" + it.h + "\u0001" + it.k + "\u0001" + it.b + "\u0001" + it.s + "\u0001" + it.sf)
+                        .contains(normAr(q))
+                }.take(60)
+            }
+        }
         AlertDialog(
             onDismissRequest = { jumpDlg = false },
-            title = { Text("انتقل إلى حديث") },
+            title = { Text("بحث في الكتاب") },
             text = {
                 Column {
-                    OutlinedTextField(value = txt, onValueChange = { txt = it.filter { c -> c.isDigit() } },
-                        singleLine = true, label = { Text("رقم الحديث") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.fillMaxWidth())
-                    if (txt.isNotBlank() && idxOf[txt.toIntOrNull() ?: -1] == null) {
-                        Text("الرقم ده مش في الكتاب", fontSize = 12.sp, color = pal.miss, modifier = Modifier.padding(top = 6.dp))
+                    OutlinedTextField(value = txt, onValueChange = { txt = it }, singleLine = true,
+                        label = { Text("رقم الحديث أو كلمة في الحديث") }, modifier = Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(6.dp))
+                    if (q.isNotEmpty()) {
+                        Text(if (results.isEmpty()) "مفيش نتائج" else num(results.size) + " نتيجة",
+                            fontSize = 12.sp, color = if (results.isEmpty()) pal.miss else SubText)
+                    }
+                    LazyColumn(Modifier.heightIn(max = 330.dp)) {
+                        items(count = results.size) { i ->
+                            val h = results[i]
+                            Column(Modifier.fillMaxWidth().clickable { jumpDlg = false; onJump(h.n) }.padding(vertical = 8.dp)) {
+                                Text("الحديث " + num(h.n) + (if (h.b.isNotBlank()) " · " + h.b else ""),
+                                    fontSize = 13.sp, fontWeight = FontWeight.Bold, color = pal.mem, maxLines = 1)
+                                Text(h.m.trim().take(90) + (if (h.m.length > 90) "…" else ""),
+                                    fontSize = 12.sp, color = softC, maxLines = 2)
+                            }
+                            Box(Modifier.fillMaxWidth().height(1.dp).background(pal.line))
+                        }
                     }
                 }
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    val n = txt.toIntOrNull() ?: -1
-                    if (idxOf[n] != null) { jumpDlg = false; onJump(n) }
-                }) { Text("انتقال") }
-            },
-            dismissButton = { TextButton(onClick = { jumpDlg = false }) { Text("إلغاء") } }
+            confirmButton = { TextButton(onClick = { jumpDlg = false }) { Text("إغلاق") } }
         )
     }
 }
 
-/** بطاقة كتاب في شاشة «تسجيل حفظ أو مراجعة»: عدد الأحاديث وآخر موضع وقف عنده. */
-
-/** اختيار كتاب للقراءة: كل بطاقة تفتح القارئ على آخر موضع، والتسجيل له شاشته الأخرى. */
 @Composable
 fun ReadPickScreen(st: AppState, onBack: () -> Unit) {
     val ctx = LocalContext.current
@@ -742,13 +884,29 @@ fun ReadPickScreen(st: AppState, onBack: () -> Unit) {
     val rp = remember { ReaderPrefs(ctx) }
     AppBar("القراءة والحفظ", onBack = onBack, kufiTitle = true, icon = Icons.Default.MenuBook)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 8.dp)) {
-        Text("اختَر كتابًا لتقرأه. آخر موضع وصلت إليه محفوظ لكل كتاب على حدة.",
-            fontSize = 13.sp, color = SubText, lineHeight = 19.sp, modifier = Modifier.padding(bottom = 6.dp))
+        // فلتر واحد على الكتب الثلاثة: اسم راوٍ أو كلمة، ويبقى مطبّقًا حتى يُمسح
+        var q by remember { mutableStateOf(rp.filter) }
+        OutlinedTextField(
+            value = q,
+            onValueChange = { q = it; rp.filter = it },
+            singleLine = true,
+            label = { Text("فلتر الكتب الثلاثة: اسم راوٍ أو كلمة") },
+            trailingIcon = {
+                if (q.isNotEmpty()) TextButton(onClick = { q = ""; rp.filter = "" }) { Text("مسح", fontSize = 12.sp) }
+            },
+            modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)
+        )
+        Text(
+            if (q.isBlank()) "اختَر كتابًا لتقرأه. آخر موضع وصلت إليه محفوظ لكل كتاب على حدة."
+            else "الفلتر شغّال: كل كتاب هيتفتح على الأحاديث اللي فيها «" + q + "» بس. امسحه عشان ترجع للكتاب كامل.",
+            fontSize = 13.sp, color = if (q.isBlank()) SubText else pal.mem, lineHeight = 19.sp,
+            modifier = Modifier.padding(bottom = 6.dp))
         val unit = st.store.unit
         val bdata = remember(st.tick) { st.store.bookSnapshot() }
         val today = remember { dayStart(System.currentTimeMillis()) }
         RawiCatalog.books.forEach { bk ->
             val count = remember(bk.v) { QuizData.readingForBook(ctx, bk.v).count { it.n > 0 } }
+            val match = remember(bk.v, q) { if (q.isBlank()) count else SearchIndex.count(ctx, bk.v, q) }
             val last = remember(bk.v) { rp.lastHadith(bk.v) }
             // نفس شريط شاشة التسجيل والثلاثة أعداد، حتى يقرأ حالته من المكانين بالشكل نفسه
             val rows = remember(bk.v, unit, st.tick) { bookRows(QuizData.readingForBook(ctx, bk.v), bk.v, unit, rp.perPage, bdata, today) }
@@ -761,8 +919,12 @@ fun ReadPickScreen(st: AppState, onBack: () -> Unit) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(bk.name, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = pal.mem)
-                            Text(num(count) + " حديثًا" + (if (last > 0) " · آخر موضع: الحديث " + num(last) else ""),
-                                fontSize = 12.sp, color = SubText, modifier = Modifier.padding(top = 2.dp))
+                            Text(
+                                if (q.isBlank()) num(count) + " حديثًا" + (if (last > 0) " · آخر موضع: الحديث " + num(last) else "")
+                                else if (match == 0) "مفيش نتائج للفلتر في الكتاب ده"
+                                else num(match) + " نتيجة للفلتر من " + num(count) + " حديثًا",
+                                fontSize = 12.sp, color = if (q.isNotBlank() && match == 0) pal.miss else SubText,
+                                modifier = Modifier.padding(top = 2.dp))
                         }
                         Icon(Icons.Default.MenuBook, contentDescription = null, tint = pal.mem, modifier = Modifier.size(20.dp))
                     }

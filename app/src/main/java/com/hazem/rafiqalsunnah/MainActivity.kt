@@ -302,8 +302,20 @@ class Store(ctx: Context) {
         set(v) { sp.edit().putString("lastBackupDay", v).apply() }
 
     /** وحدة الحفظ: hadith أو page. الصفحة تتفعّل لما توصل خريطة الصفحات. */
+    private var ownBooksAt = 0L
+    private var ownBooksHas = false
+    /** هل عند المستخدم كتب مضافة بنفسه (صفحات ممسوحة)؟ مخزّنة ثانية واحدة لأنها تُقرأ في كل تركيب. */
+    fun hasOwnBooks(): Boolean {
+        val now = System.currentTimeMillis()
+        if (now - ownBooksAt > 1000L) {
+            ownBooksHas = runCatching { Books.list(appCtx).isNotEmpty() }.getOrDefault(false)
+            ownBooksAt = now
+        }
+        return ownBooksHas
+    }
+    /** وحدة الحفظ: hadith أو page. كتب المستخدم المضافة تفرض نظام الصفحات تلقائيًا في التطبيق كله. */
     var unit: String
-        get() = sp.getString("unit", "hadith") ?: "hadith"
+        get() = if (hasOwnBooks()) "page" else (sp.getString("unit", "hadith") ?: "hadith")
         set(v) { sp.edit().putString("unit", v).apply() }
     // مجلد النسخ الاحتياطي المختار من منتقي النظام (SAF) — فارغ = المسار الافتراضي
     var backupTree: String
@@ -583,6 +595,10 @@ fun Root() {
     }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
+    // تحديث من القائمة الجانبية: فحص يدوي في نسخة direct، وصفحة المتجر في نسخة play
+    var updDlg by remember { mutableStateOf(false) }
+    var updMsg by remember { mutableStateOf<String?>(null) }
+    var showUpd by remember { mutableStateOf(false) }
     val data = remember(st.tick) { st.store.snapshot() }
     val today = remember(st.tick) { dayStart(System.currentTimeMillis()) }
     val pal = remember(st.tick) { st.pal() }
@@ -619,6 +635,29 @@ fun Root() {
                                 DrawerItem(Icons.Default.DateRange, "جدول المراجعة", SubText) { st.goRoot(Scr.Schedule); scope.launch { drawerState.close() } }
                                 DrawerItem(Icons.Default.CalendarMonth, "تقدير تاريخ الختم", tint(Color(0xFFC62828))) { st.goRoot(Scr.Estimator); scope.launch { drawerState.close() } }
                                 DrawerItem(Icons.Default.Settings, "الإعدادات", tint(Color(0xFF6D4C41))) { st.goRoot(Scr.Settings); scope.launch { drawerState.close() } }
+                                DrawerItem(Icons.Default.Update, "التحقق من التحديثات", tint(Color(0xFF2E7D32))) {
+                                    scope.launch { drawerState.close() }
+                                    if (BuildConfig.SELF_UPDATE) {
+                                        updMsg = null
+                                        updDlg = true
+                                        scope.launch {
+                                            val latest = Updater.latestCode(ctx)
+                                            updMsg = when {
+                                                latest == null -> "مش قادر أوصل لسيرفر التحديثات — اتأكد من الاتصال وجرّب تاني."
+                                                latest > Updater.currentCode(ctx) -> "فيه إصدار جديد — هيفتحلك نافذة التحديث"
+                                                else -> "أنت على أحدث إصدار"
+                                            }
+                                            if (latest != null && latest > Updater.currentCode(ctx)) showUpd = true
+                                        }
+                                    } else {
+                                        // نسخة المتجر: التحديث بييجي من جوجل بلاي، مفيش تنزيل APK من جوه التطبيق
+                                        val i = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("market://details?id=com.hazem.rafiqalsunnah"))
+                                        runCatching { ctx.startActivity(i) }.onFailure {
+                                            ctx.startActivity(Intent(Intent.ACTION_VIEW,
+                                                android.net.Uri.parse("https://play.google.com/store/apps/details?id=com.hazem.rafiqalsunnah")))
+                                        }
+                                    }
+                                }
                                 DrawerItem(Icons.Default.Share, "مشاركة التطبيق", tint(Color(0xFFC62828))) {
                                     val i = Intent(Intent.ACTION_SEND).setType("text/plain")
                                     i.putExtra(Intent.EXTRA_TEXT,
@@ -668,6 +707,15 @@ fun Root() {
                         }
                     }
                     if (st.searchOpen) SearchDialog(st, data, onOpen = { n -> st.vol = n; st.go(Scr.Volume) }, onClose = { st.searchOpen = false })
+                    if (updDlg) {
+                        AlertDialog(
+                            onDismissRequest = { updDlg = false },
+                            title = { Text("التحقق من التحديثات") },
+                            text = { Text(updMsg ?: "بيتحقق…", fontSize = 15.sp, color = TextDark) },
+                            confirmButton = { TextButton(onClick = { updDlg = false }) { Text("إغلاق") } }
+                        )
+                    }
+                    if (showUpd) UpdateChecker()
                     WelcomeDialog()
                 }
             }
@@ -1405,6 +1453,7 @@ fun ScheduleScreen(st: AppState, data: Map<Long, PageRec>, today: Long, onBack: 
     val bookDue = remember(tab, st.tick, today) {
         val out = ArrayList<Triple<Int, Long, Int>>()
         RawiCatalog.books.forEach { bk ->
+            // العدّ بوحدة الحفظ المختارة: حديث في وضع الحديث، صفحة في وضع الصفحة (نظام واحد في التطبيق)
             val recs = bookRows(QuizData.readingForBook(ctx, bk.v), bk.v, unitS, rpS.perPage, bdataS, today)
                 .mapNotNull { it.rec }.filter { !it.finished }
             recs.groupBy { dayStart(it.nextRev()) }.forEach { (day, l) ->
@@ -1476,7 +1525,9 @@ fun ScheduleScreen(st: AppState, data: Map<Long, PageRec>, today: Long, onBack: 
                     Surface(color = CardBg, modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 5.dp), shape = RoundedCornerShape(8.dp)) {
                         Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text((if (isLate) "⚠ " else "") + RawiCatalog.nameOf(bv) + " · " + (if (unitS == "page") arCount(cnt, "صفحة واحدة", "صفحتان", "صفحات", "صفحة") else arCount(cnt, "حديث واحد", "حديثان", "أحاديث", "حديثًا")),
+                                Text((if (isLate) "⚠ " else "") + RawiCatalog.nameOf(bv) + " " +
+                                    (if (unitS == "page") arCount(cnt, "صفحة واحدة", "صفحتان", "صفحات", "صفحة")
+                                     else arCount(cnt, "حديث واحد", "حديثان", "أحاديث", "حديثًا")),
                                     fontSize = 13.sp, color = pal.miss, fontWeight = FontWeight.Bold)
                                 Text(fmtDate(day), fontSize = 12.sp, color = SubText, modifier = Modifier.padding(top = 2.dp))
                             }
@@ -1547,11 +1598,22 @@ fun EstimatorScreen(st: AppState, data: Map<Long, PageRec>, today: Long, onBack:
             Column(Modifier.padding(vertical = 6.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
                     WheelPicker(1, 30, perDay) { perDay = it }
+                    // الكلمة ملازقة للرقم المختار: «١٠ حديث في يوم» في سطر واحد
                     Column(Modifier.padding(horizontal = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(unitWord, fontSize = 14.sp, color = SubText)
-                        Text("في", fontSize = 14.sp, color = SubText)
+                        Text("في " + unit, fontSize = 14.sp, color = SubText)
                     }
-                    WheelText(listOf("يوم", "أسبوع", "شهر"), unitIdx) { unitIdx = it }
+                }
+                // اختيار الوحدة شرائح مستقلة: مفيش صفوف مجاورة تتقارن بالأرقام
+                Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.Center) {
+                    listOf("يوم", "أسبوع", "شهر").forEachIndexed { i, label ->
+                        val sel = unitIdx == i
+                        Box(Modifier.padding(horizontal = 3.dp).clip(RoundedCornerShape(14.dp))
+                            .background(if (sel) pal.mem else RowBg)
+                            .clickable { unitIdx = i }.padding(horizontal = 14.dp, vertical = 6.dp)) {
+                            Text(label, fontSize = 13.sp, color = if (sel) Color.White else TextDark)
+                        }
+                    }
                 }
                 HorizontalDivider(color = lineCol)
                 // النطاق: اختيار صريح بنفس مكوّن شاشة التسجيل
@@ -1871,7 +1933,12 @@ fun SettingsScreenBody(st: AppState, onBack: () -> Unit) {
         SectionHeader("إعدادات")
         SettingRow("نمط التسجيل", st.store.mode, onClick = { modeDlg = true }, icon = Icons.Default.Edit, iconTint = tint(Color(0xFF00695C)))
         SettingRow("مدة المراجعة", ivLabel(st.store.defaultInterval), onClick = { ivDlg = true }, icon = Icons.Default.DateRange, iconTint = tint(Color(0xFF1565C0)))
-        SettingRow("وحدة الحفظ", if (st.store.unit == "page") "الصفحة" else "الحديث", onClick = { unitDlg = true }, icon = Icons.Default.MenuBook, iconTint = tint(Color(0xFF00695C)))
+        val ownBooksNow = remember(st.tick) { st.store.hasOwnBooks() }
+        SettingRow("وحدة الحفظ",
+            if (ownBooksNow) "الصفحة · تلقائي (عندك كتب مضافة)" else (if (st.store.unit == "page") "الصفحة" else "الحديث"),
+            onClick = { if (!ownBooksNow) unitDlg = true }, icon = Icons.Default.MenuBook, iconTint = tint(Color(0xFF00695C)))
+        if (ownBooksNow) Text("عندك كتب مضافة بنفسك، فالتطبيق بيحسب بالصفحة تلقائيًا في كل الشاشات (الرئيسية، الجدول، التقدير، التسجيل).",
+            fontSize = 13.sp, color = SubText, modifier = Modifier.padding(horizontal = 18.dp, vertical = 2.dp))
         SettingRow("سطور صفحة الوورد", num(Books.linesPerPage(ctx)) + " سطر", onClick = {
             val presets = listOf(15, 20, 25, 30, 35, 40, 50)
             val i = presets.indexOf(Books.linesPerPage(ctx))
@@ -1996,6 +2063,11 @@ fun SettingsScreenBody(st: AppState, onBack: () -> Unit) {
             containerColor = pal.card, titleContentColor = pal.text, textContentColor = pal.text,
             text = {
                 Column {
+                    if (st.store.hasOwnBooks()) {
+                        Text("عندك كتب مضافة بنفسك (صفحات ممسوحة)، فنظام الوحدات اتحوّل تلقائيًا للصفحة في التطبيق كله. الاختيار اليدوي بيتفعّل تاني لما تشيل كتبك المضافة.",
+                            fontSize = 14.sp, color = TextDark)
+                        return@Column
+                    }
                     listOf("hadith" to "الحديث", "page" to "صفحة التطبيق (١٠ أحاديث)").forEach { (key, label) ->
                         Row(Modifier.fillMaxWidth().clickable {
                             st.store.unit = key; st.bump(); unitDlg = false
