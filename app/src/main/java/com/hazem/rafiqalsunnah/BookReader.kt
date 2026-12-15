@@ -257,7 +257,10 @@ fun MedalMatn(
 
 
 /** رابط التحميل الثابت: نفس رابط «مشاركة التطبيق» في MainActivity.kt (متغيّرش). */
-const val APP_DOWNLOAD_URL = "https://rafiq-sunnah-apk.hazem-elkashef.workers.dev/rafiq.apk"
+/** رابط المشاركة حسب النكهة: نسخة المتجر تشارك صفحة المتجر، ونسخة APK تشارك ملف التحديث. */
+val APP_DOWNLOAD_URL: String
+    get() = if (BuildConfig.SELF_UPDATE) "https://rafiq-sunnah-apk.hazem-elkashef.workers.dev/rafiq.apk"
+    else "https://play.google.com/store/apps/details?id=com.hazem.rafiqalsunnah"
 
 /** نموذج مقترح: 0 = بدون أزرار، 1 = أيقونتان في سطر العنوان، 2 = زرّان تحت «الراوي». */
 var ActionsProto = 2

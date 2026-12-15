@@ -882,15 +882,23 @@ fun RawiScoreCard(st: AppState) {
                 Text("الإجمالي في الكتب الثلاثة", fontSize = 12.sp, color = SubText)
             }
             Spacer(Modifier.height(14.dp))
-            RawiBar(correct = correct, answered = answered, height = 20)
+            // النسبة ما تظهرش قبل ١٠ إجابات في الجلسة: إجابة واحدة = ١٠٠٪ بتوهم بإتقان مش موجود
+            if (lastA >= 10) RawiBar(correct = lastC, answered = lastA, height = 20)
             Spacer(Modifier.height(6.dp))
             if (answered == 0) {
                 Text("لم تُختبر بعد — اختبر نفسك في الرواة", fontSize = 13.sp, color = SubText, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
             } else {
-                Row(Modifier.fillMaxWidth()) {
-                    Text("آخر جلسة: " + num(lastC) + " من " + num(lastA), fontSize = 12.sp, color = TextDark)
-                    Spacer(Modifier.weight(1f))
-                    Text("الإجمالي: " + num(correct) + " من " + num(answered), fontSize = 13.sp, color = SubText)
+                if (lastA in 1..9) {
+                    Text("جاوبت " + num(lastA) + " — كمّل ١٠ عشان تشوف نسبتك", fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold, color = TextDark)
+                    Text("الإجمالي من الأول: " + num(correct) + " من " + num(answered), fontSize = 12.sp, color = SubText,
+                        modifier = Modifier.padding(top = 2.dp))
+                } else {
+                    Row(Modifier.fillMaxWidth()) {
+                        Text("آخر جلسة: " + num(lastC) + " من " + num(lastA), fontSize = 12.sp, color = TextDark)
+                        Spacer(Modifier.weight(1f))
+                        Text("الإجمالي: " + num(correct) + " من " + num(answered), fontSize = 13.sp, color = SubText)
+                    }
                 }
             }
         }

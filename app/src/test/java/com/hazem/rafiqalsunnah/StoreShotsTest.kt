@@ -72,20 +72,38 @@ class StoreShotsTest {
         capture(activity, name)
     }
 
+    /** بذور بيانات صاحب التطبيق الحقيقية (من لقطاته): ١٨٧ محفوظًا موزّعة على خمس دفعات. */
+    private fun seed(st: AppState) {
+        val day = 86_400_000L
+        val today = dayStart(java.util.Calendar.getInstance().apply {
+            set(2026, 11, 15, 12, 0, 0); set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis)
+        fun put(book: Int, from: Int, count: Int, dueOffsetDays: Int, interval: Int = 7) {
+            val due = today + dueOffsetDays * day
+            val lastRev = due - interval * day
+            for (n in from until from + count) st.store.putBook(book, n, PageRec(lastRev - 3 * day, lastRev, interval))
+        }
+        put(2, 1, 102, 0)      // رياض: ١٠٢ مستحقة ١٥ ديسمبر
+        put(2, 103, 22, 6)     // رياض: ٢٢ مستحقة ٢١ ديسمبر
+        put(1, 1, 14, 6)       // الأربعون: ١٤ مستحقة ٢١ ديسمبر
+        put(3, 1, 47, 6)       // عمدة: ٤٧ مستحقة ٢١ ديسمبر
+        put(3, 48, 2, 7)       // عمدة: ٢ مستحقة ٢٢ ديسمبر
+        st.bump()
+    }
+
+    private fun today15(): Long = dayStart(java.util.Calendar.getInstance().apply {
+        set(2026, 11, 15, 12, 0, 0); set(java.util.Calendar.MILLISECOND, 0)
+    }.timeInMillis)
+
     @Test
     fun shots() {
-        // ١) الرئيسية ببيانات تجريبية (٧٣٠ محفوظًا · ١٦٠ يحتاج مراجعة) عشان اللوحة تبان حيّة
+        // ١) الرئيسية ببياناته الحقيقية: ١٨٧ محفوظًا · ٢١٨١ غير محفوظ · ٧٪
         shot("1-home.png") { st ->
-            val now = System.currentTimeMillis()
-            val day = 86_400_000L
-            for (n in 1..730) st.store.putBook(2, n, PageRec(now - (n % 40) * day, now - (n % 25) * day, 30))
-            for (n in 731..890) st.store.putBook(2, n, PageRec(now - 60 * day, now - 45 * day, 7))
-            st.bump()
-            val data = st.store.snapshot()
-            HomeScreen(st, data, dayStart(System.currentTimeMillis()), {})
+            seed(st)
+            HomeScreen(st, st.store.snapshot(), today15(), {})
         }
 
-        // ٢) القارئ: شريط الكتاب + سطر الباب
+        // ٢) القارئ: شريط الكتاب Cairo 16sp + سطر الباب + أيقونة العلامة
         shot("2-reader.png") { st ->
             st.readerBook = 2
             st.readerHadith = 735
@@ -98,7 +116,7 @@ class StoreShotsTest {
         // ٤) الإعدادات
         shot("4-settings.png") { st -> SettingsScreen(st) {} }
 
-        // ٥) الفهرس (جسم الحوار نفسه كما يرسمه التطبيق)
+        // ٥) الفهرس بمسطرة التمرير
         shot("5-index.png") { st ->
             val pool = QuizData.readingForBook(LocalContext.current, 2)
             val rows = buildIndexRows(pool, "رياض الصالحين")
@@ -106,6 +124,18 @@ class StoreShotsTest {
                 Text("فهرس الكتاب · " + num(rows.size), fontSize = 18.sp, color = TextDark)
                 BookIndexList(rows.take(14), onPick = {}, modifier = Modifier.fillMaxWidth())
             }
+        }
+
+        // ٦) تقدير تاريخ الختم: ٧٪ · ٢١٩ يومًا · ٢١٨١ حديثًا متبقية · ١٠ في اليوم
+        shot("6-estimator.png") { st ->
+            seed(st)
+            EstimatorScreen(st, st.store.snapshot(), today15(), {})
+        }
+
+        // ٧) جدول المراجعة (تاب «الكل»): نفس كروته الخمسة
+        shot("7-schedule.png") { st ->
+            seed(st)
+            ScheduleScreen(st, st.store.snapshot(), today15(), {}, startTab = 3)
         }
     }
 }

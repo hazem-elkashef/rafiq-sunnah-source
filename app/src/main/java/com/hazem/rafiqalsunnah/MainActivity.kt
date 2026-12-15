@@ -662,7 +662,7 @@ fun Root() {
                                     val i = Intent(Intent.ACTION_SEND).setType("text/plain")
                                     i.putExtra(Intent.EXTRA_TEXT,
                                         "رفيق حفظ السُّنَّة — تطبيق لمتابعة حفظك ومراجعتك للحديث، ومعه ثلاثة كتب مشكولة: الأربعون النووية، ورياض الصالحين، وعمدة الأحكام.\n" +
-                                        "للتحميل: https://rafiq-sunnah-apk.hazem-elkashef.workers.dev/rafiq.apk")
+                                        "للتحميل: " + APP_DOWNLOAD_URL)
                                     ctx.startActivity(Intent.createChooser(i, "مشاركة التطبيق"))
                                     scope.launch { drawerState.close() }
                                 }
@@ -789,7 +789,7 @@ fun HomeScreen(st: AppState, data: Map<Long, PageRec>, today: Long, onMenu: () -
     var lastMem = 0L; var lastRev = 0L
     ownRecs.forEach { e -> if (e.value.memAt > lastMem) lastMem = e.value.memAt; if (e.value.lastRev > lastRev) lastRev = e.value.lastRev }
     var nextDue = Long.MAX_VALUE
-    ownRecs.forEach { e -> if (!e.value.finished && e.value.nextRev() < nextDue) nextDue = e.value.nextRev() }
+    ownRecs.forEach { e -> if (!e.value.finished && e.value.nextRev() >= today && e.value.nextRev() < nextDue) nextDue = e.value.nextRev() }
     data class Due(val name: String, val sub: String, val at: Long, val open: () -> Unit)
     val dues = ArrayList<Due>()
     ownRecs.forEach { e ->
@@ -804,7 +804,7 @@ fun HomeScreen(st: AppState, data: Map<Long, PageRec>, today: Long, onMenu: () -
         val r = row.rec ?: return@forEach
         if (r.memAt > lastMem) lastMem = r.memAt
         if (r.lastRev > lastRev) lastRev = r.lastRev
-        if (!r.finished && r.nextRev() < nextDue) nextDue = r.nextRev()
+        if (!r.finished && r.nextRev() >= today && r.nextRev() < nextDue) nextDue = r.nextRev()
         if (r.overdue(today)) dues.add(Due(bk.name, row.label, r.nextRev()) {
             st.readerBook = bk.v; st.go(Scr.BookRecord)
         })
@@ -905,7 +905,11 @@ fun HomeScreen(st: AppState, data: Map<Long, PageRec>, today: Long, onMenu: () -
         }
         Surface(color = CardBg, modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp).clickable { st.go(Scr.Schedule) }, shape = RoundedCornerShape(8.dp), shadowElevation = 1.dp) {
             Column(Modifier.padding(12.dp)) {
-                Text("المراجعة القادمة: " + (if (nextDue == Long.MAX_VALUE) "لا توجد مراجعات مجدولة" else fmtDate(nextDue)),
+                Text("المراجعة القادمة: " + when {
+                        nextDue != Long.MAX_VALUE -> fmtDate(nextDue)
+                        late > 0 -> "مفيش مراجعة قادمة — عندك " + num(late) + " متأخرة"
+                        else -> "لا توجد مراجعات مجدولة"
+                    },
                     fontSize = 15.sp, fontWeight = FontWeight.Bold, color = if (nextDue == Long.MAX_VALUE) TextDark else pal.miss)
                 sortedDues.groupBy { it.name }.entries.take(3).forEach { (_, list) ->
                     Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -937,8 +941,8 @@ fun LegendDot(color: Color, label: String) {
 @Composable
 fun Donut(green: Int, red: Int, grey: Int, pal: Pal, total: Int, dia: Int = 280, stroke: Int = 44) {
     val sum = (green + red + grey).coerceAtLeast(1)
-    val pctGreen = green * 100 / sum
-    val pctRed = red * 100 / sum
+    // نسبة المحفوظ = الأخضر + الأحمر (اللي يحتاج مراجعة محفوظ برضه)، مطابقة للكسر والقائمة
+    val pctMem = (green + red) * 100 / sum
     Box(Modifier.size(dia.dp), contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
             val sw = stroke.dp.toPx()
@@ -955,7 +959,7 @@ fun Donut(green: Int, red: Int, grey: Int, pal: Pal, total: Int, dia: Int = 280,
             }
         }
         // النسبة تتوسّط الدونات هندسيًا، والمجموع يُرسم تحتها بإزاحة مطلقة فلا يزحزحها.
-        Text("${num(pctGreen)} %", fontSize = if (dia <= 200) 22.sp else 30.sp, fontWeight = FontWeight.Bold, color = pal.mem)
+        Text("${num(pctMem)} %", fontSize = if (dia <= 200) 22.sp else 30.sp, fontWeight = FontWeight.Bold, color = pal.mem)
         Text("\u202A" + num(green + red) + " / " + num(total) + "\u202C",
             fontSize = if (dia <= 200) 11.sp else 13.sp, color = SubText,
             modifier = Modifier.align(Alignment.Center).offset(y = if (dia <= 200) 18.dp else 25.dp))
