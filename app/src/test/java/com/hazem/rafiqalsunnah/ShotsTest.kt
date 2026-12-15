@@ -82,18 +82,23 @@ class ShotsTest {
         val day = 24L * 3600 * 1000
         val sp = ctx.getSharedPreferences("rafiq_alsunnah", android.content.Context.MODE_PRIVATE)
         val e = sp.edit()
-        // نفس أرقام الرئيسية الحقيقية: ١٨٥ محفوظًا، ٠ مستحق، والباقي ٢١٥٨ من ٢٣٤٣
+        // نفس أرقام الرئيسية الحقيقية: ١٨٥ محفوظًا، ٠ مستحق، والباقي ٢١٨١ من ٢٣٦٦
         for (i in 1..14) e.putString("b:1:$i", "${now - 7200000},${now - 7200000},1")
         for (i in 1..124) e.putString("b:2:$i", "${now - 7200000},${now - 7200000},1")
         for (i in 1..47) e.putString("b:3:$i", "${now - 7200000},${now - 7200000},1")
         // صفحات مجلد المستخدم 1001
+        // الأحاديث الستة الجديدة (من 1.4.71) مستحقة النهاردة عشان تبان في الجدول
+        e.putString("b:3:66", "${now - 9 * day},${now - 9 * day},1")
+        e.putString("b:2:937", "${now - 9 * day},${now - 9 * day},1")
+        e.putString("b:2:1067", "${now - 9 * day},${now - 9 * day},1")
         e.putString("p:1001:1", "${now - 7200000},${now - 7200000},1")   // مستحق بكرة
         e.putString("p:1001:2", "${now - 3 * day},${now - 3 * day},3")   // مستحق النهاردة
         e.apply()
         run {
             val h = QuizData.byKey(ctx, 1, 0, 20) ?: QuizData.all(ctx).first { it.v == 1 && it.n == 20 }
             ctx.getSharedPreferences("rafiq_quiz", android.content.Context.MODE_PRIVATE).edit()
-                .putInt("schema", 4).putString("r:1:${h.p}:${h.n}", "1").apply()
+                .putInt("schema", 4).putString("r:1:${h.p}:${h.n}", "1,1")
+                .putInt("tot", 1).putInt("cor", 1).putInt("la", 1).putInt("lc", 1).putLong("lat", now).apply()
         }
         val data = store.snapshot()
 
@@ -131,6 +136,24 @@ class ShotsTest {
             capture(activity, name)
         }
 
+        fun shotD(name: String, d: Float, content: @Composable () -> Unit) {
+            activity.setContent {
+                CompositionLocalProvider(
+                    androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d),
+                    LocalPal provides st.pal(),
+                    LocalLayoutDirection provides LayoutDirection.Rtl
+                ) {
+                    RafiqTheme {
+                        androidx.compose.foundation.layout.Column(
+                            androidx.compose.ui.Modifier.fillMaxSize()
+                                .background(ScreenBg)
+                        ) { content() }
+                    }
+                }
+            }
+            capture(activity, name)
+        }
+
         shot("01-home.png") { HomeScreen(st, data, today, {}) }
         shot("02-readpick.png") { ReadPickScreen(st) {} }
         st.readerBook = 1
@@ -141,8 +164,28 @@ class ShotsTest {
         st.jumpPage = 1
         shot("06-viewer.png") { BookViewerScreen(st, 1001) {} }
         shot("07-track.png") { PickerScreen(st, data, today, {}, {}, {}) }
+        shotD("07b-track.png", 2.72f) { PickerScreen(st, data, today, {}, {}, {}) }
         st.readerBook = 1
         shot("08-bookrecord.png") { BookRecordScreen(st, data + store.bookSnapshot(), today) {} }
+        st.readerBook = 3
+        st.readerHadith = 61
+        shot("30-amdah61.png") { BookReaderScreen(st) {} }
+        st.readerHadith = 312
+        shot("31-amdah312.png") { BookReaderScreen(st) {} }
+        st.readerHadith = 70
+        shot("32-amdah70.png") { BookReaderScreen(st) {} }
+        st.readerBook = 3
+        st.readerHadith = 1
+        shot("40-amdah1.png") { BookReaderScreen(st) {} }
+        st.readerHadith = 312
+        shot("41-amdah312.png") { BookReaderScreen(st) {} }
+        st.readerBook = 2
+        st.readerHadith = 936
+        shot("42-riyad936.png") { BookReaderScreen(st) {} }
+        st.readerHadith = 1066
+        shot("43-riyad1066.png") { BookReaderScreen(st) {} }
+        shot("44-bookrecord-riyad.png") { BookRecordScreen(st, data + store.bookSnapshot(), today) {} }
+        shot("45-schedule.png") { ScheduleScreen(st, data, today, {}, 2) }
         shot("09-schedule.png") { ScheduleScreen(st, data, today, {}, 2) }
         shot("22-schedule-today.png") { ScheduleScreen(st, data, today, {}, 0) }
         shot("10-estimator.png") { EstimatorScreen(st, data, today) {} }
@@ -165,6 +208,17 @@ class ShotsTest {
         st.quiz = q20
         st.qHadith = h20
         shot("20-quiz20.png") { RawiQuizScreen(st, {}, {}) }
+        run {
+            val poolAll = QuizData.forBook(ctx, 1)
+            val qa = QuizSession(1, "الأربعون النووية", poolAll, Scr.Rawi, shuffle = false)
+            val cur = qa.cur()
+            val opts = qa.options(ctx)
+            qa.chosen = opts.indexOfFirst { it != cur.s }.coerceAtLeast(0)
+            st.quiz = qa
+            st.qHadith = cur
+            shot("21-quiz41.png") { RawiQuizScreen(st, {}, {}) }
+            shotD("21b-quiz41.png", 2.78f) { RawiQuizScreen(st, {}, {}) }
+        }
         shot("19-welcome.png") {
             androidx.compose.foundation.layout.Box(
                 androidx.compose.ui.Modifier.fillMaxSize()

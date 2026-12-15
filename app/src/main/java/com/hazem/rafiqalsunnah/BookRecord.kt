@@ -42,7 +42,8 @@ data class BookRow(
 )
 
 /** يبني صفوف التسجيل حسب الوحدة المختارة. الصفحة نافذة على أحاديثها، لا سجل مستقل. */
-fun bookRows(pool: List<QHadith>, book: Int, unit: String, per: Int, data: Map<Long, PageRec>, today: Long): List<BookRow> {
+fun bookRows(poolIn: List<QHadith>, book: Int, unit: String, per: Int, data: Map<Long, PageRec>, today: Long): List<BookRow> {
+    val pool = poolIn.filter { it.n > 0 }   // سجلات «باب بلا حديث» مش صفوف تسجيل
     if (pool.isEmpty()) return emptyList()
     return if (unit == "page") {
         val out = ArrayList<BookRow>()

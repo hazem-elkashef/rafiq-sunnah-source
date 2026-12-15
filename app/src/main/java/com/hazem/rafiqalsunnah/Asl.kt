@@ -156,6 +156,19 @@ object Asl {
     }.getOrNull()
 }
 
+/** رمز صيغة التبجيل من نص الكلمة نفسها: F068 عنه · F069 عنها · F06A عنهم · F06B عنهما · F06C عنهن.
+ *  قبل كده كانت كل الميداليات F068، فمكان «عنهما» في المطبوع كان يظهر «عنه». */
+private fun rdiGlyph(t: String): String {
+    val n = t.replace(Regex("[\u0610-\u061a\u064b-\u065f\u0670\u06d6-\u06ed\u0640]"), "")
+    return when {
+        n.contains("عنهن") -> "\uF06C"
+        n.contains("عنهما") -> "\uF06B"
+        n.contains("عنهم") -> "\uF06A"
+        n.contains("عنها") -> "\uF069"
+        else -> "\uF068"
+    }
+}
+
 private val InkBlack = Color(0xFF121212)
 private val InkRed = Color(0xFFAD2121)
 private val InkGreen = Color(0xFF317631)
@@ -197,12 +210,12 @@ fun AslPageView(pg: AslPage, modifier: Modifier = Modifier) {
                     val bottom = (m?.get(3)?.toFloat() ?: (line.base + 4f)) * s
                     val boxW = (right - left).coerceAtLeast(1f)
                     val boxH = (bottom - top).coerceAtLeast(1f)
-                    // U+F075 لـﷺ وU+F068 لـ«رضي الله عنه» من خط رموز الطبع؛
+                    // U+F067 لـﷺ وU+F068 لـ«رضي الله عنه» من خط رموز الطبع؛
                     // وإن لم يُحمَّل الخط رجع ﷺ إلى U+FDFA من Noto، و«رضي الله عنه» إلى قصاصة الطبع
                     val lig = when {
                         sym == null -> "\uFDFA"
-                        w.med == "rdi" -> "\uF068"
-                        else -> "\uF075"
+                        w.med == "rdi" -> rdiGlyph(w.t)
+                        else -> "\uF067"
                     }
                     val ligFont = if (sym != null) sym else ff
                     val st = TextStyle(fontFamily = ligFont, fontSize = 100.sp, color = inkOf(w.c))

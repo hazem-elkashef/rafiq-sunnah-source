@@ -28,13 +28,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Intent
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -97,73 +102,202 @@ fun inkLabel(ink: Int) = when (ink) { 1 -> "بني"; 2 -> "أزرق"; 3 -> "أخ
  * المتن بالميداليتين: ﷺ و«رضي الله عنه» بصورتهما كما في نسخة المجلدات.
  * أي صيغة أخرى («عنهما»، «عنها»، «عنهم») تُرسم نصًّا كما هي، فلا يُستبدل مفرد بمثنى ولا مثنى بمفرد.
  */
+/** شريط مثبّت أعلى القائمة: الكتاب في سطر، والباب في سطر تحته، بلون نص الحديث. */
+@Composable
+private fun BabBar(kitab: String, inkC: Color, pal: Pal, paper: Int) {
+    if (kitab.isBlank()) return
+    Column(Modifier.fillMaxWidth()) {
+        Box(Modifier.fillMaxWidth().background(if (paper == 2) Color(0xFF241F1A) else Color(0xFFF3EAD9))
+            .padding(horizontal = 14.dp, vertical = 7.dp)) {
+            Text(kitab, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = inkC, maxLines = 1)
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(pal.line))
+    }
+}
+
 @Composable
 fun MedalMatn(
     text: String,
     ink: Color,
     sizeSp: Int,
     lineSp: Int,
-    align: TextAlign = TextAlign.Justify,
+    align: TextAlign = TextAlign.Start,
+    number: Int? = null,
     modifier: Modifier = Modifier
 ) {
     val ctx = LocalContext.current
-    val saw = remember { medalBitmap(ctx, "medals/saw.png") }
-    val rdi = remember { medalBitmap(ctx, "medals/rdi.png") }
-    val amiri = remember {
-        runCatching { FontFamily(Font("fonts/Amiri-Regular.ttf", ctx.assets)) }.getOrNull()
+    val amiri = remember { runCatching { FontFamily(Font("fonts/Amiri-Regular.ttf", ctx.assets)) }.getOrNull() }
+    // خط الرقم: Tajawal Bold إن قَبِله الجهاز، وإلا Cairo Bold (مايتكسربش النص لو الخط مش متاح)
+    val taj = remember {
+        val ok = runCatching { android.graphics.Typeface.createFromAsset(ctx.assets, "fonts/Tajawal-Bold.ttf") }.isSuccess
+        if (ok) runCatching { FontFamily(Font("fonts/Tajawal-Bold.ttf", ctx.assets)) }.getOrNull()
+        else runCatching { FontFamily(Font("fonts/Cairo-Variable.ttf", ctx.assets)) }.getOrNull()
     }
-    if (saw == null && rdi == null) {
-        Text(text, fontSize = sizeSp.sp, lineHeight = lineSp.sp, color = ink, fontFamily = amiri,
-            textAlign = align, modifier = modifier)
-        return
+    val bits = remember {
+        HONOR.mapNotNull { h -> medalBitmap(ctx, "medals/" + h.third + ".png")?.let { h.third to it } }.toMap() +
+            listOfNotNull(medalBitmap(ctx, "medals/saw.png")?.let { "saw" to it })
     }
-    val built = remember(text, saw, rdi) { buildMedalText(text, saw != null, rdi != null) }
+    val built = remember(text, number, bits) {
+        buildAnnotatedString {
+            // رقم الحديث في أول سطر المتن: Tajawal Bold والشرطة ملزوقة فيه (شكل ملفات التصدير).
+            if (number != null) {
+                withStyle(
+                    SpanStyle(
+                        fontFamily = taj, fontWeight = FontWeight.Bold,
+                        fontSize = (sizeSp * NUM_TO_MATN).sp, color = NumInk
+                    )
+                ) {
+                    // RLE…PDF: الشرطة لازم تفضل على شمال الرقم مهما كان عدد أرقامه.
+                    // بدونها «١٠٧٧-» بيتقرأ «-١٠٧٧» لأن الشرطة بتلتصق برقم متعدد الأرقام وتاخد اتجاهه.
+                    append("\u202B")
+                    append(num(number))
+                    append("\u2009-\u2009")
+                    append("\u202C")
+                }
+            }
+            // المطابقة بلا حركات: نص البنك فيه «اللَّه» و«رَضِيَ» في بعض السجلات، فالمقارنة الحرفية بتفشل.
+            val (norm, origOf) = stripHarakat(text)
+            val normOf = IntArray(text.length) { -1 }
+            origOf.forEachIndexed { j, o -> normOf[o] = j }
+            var i = 0
+            while (i < text.length) {
+                val ch = text[i]
+                if (ch == '\uFDFA' && bits.containsKey("saw")) {
+                    appendInlineContent("saw", "ﷺ")
+                    i++
+                    continue
+                }
+                val j = normOf[i]
+                if (j >= 0) {
+                    val hit = HONOR.firstOrNull { bits.containsKey(it.third) && norm.startsWith(it.first, j) }
+                    if (hit != null) {
+                        appendInlineContent(hit.third, hit.second)
+                        i = origOf[j + hit.first.length - 1] + 1
+                        continue
+                    }
+                }
+                append(ch)
+                i++
+            }
+        }
+    }
     val inline = HashMap<String, InlineTextContent>()
-    // مقاس الميدالية من الصورة نفسها بعد قصّ الشفاف (١٠٩٪ × ١٠٠٪ للميداليتين)،
-    // فلا تخرج عن مربّعها ولا تغطّي كلمة أخرى في أي حجم خط.
-    if (saw != null) inline["saw"] = InlineTextContent(
-        Placeholder(1.09.em, 1.0.em, PlaceholderVerticalAlign.TextCenter)
-    ) {
-        Image(saw.asImageBitmap(), contentDescription = "صلى الله عليه وسلم",
-            modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+    HONOR.forEach { h ->
+        val bmp = bits[h.third] ?: return@forEach
+        inline[h.third] = InlineTextContent(
+            Placeholder(h.fourth.em, 1.0.em, PlaceholderVerticalAlign.TextCenter)
+        ) {
+            Image(bmp.asImageBitmap(), contentDescription = h.first,
+                modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+        }
     }
-    if (rdi != null) inline["rdi"] = InlineTextContent(
-        Placeholder(1.64.em, 1.0.em, PlaceholderVerticalAlign.TextCenter)
-    ) {
-        Image(rdi.asImageBitmap(), contentDescription = "رضي الله عنه",
-            modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+    bits["saw"]?.let { bmp ->
+        inline["saw"] = InlineTextContent(
+            Placeholder(0.967.em, 1.0.em, PlaceholderVerticalAlign.TextCenter)
+        ) {
+            Image(bmp.asImageBitmap(), contentDescription = "صلى الله عليه وسلم",
+                modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+        }
     }
     Text(built, fontSize = sizeSp.sp, lineHeight = lineSp.sp, color = ink, fontFamily = amiri,
         textAlign = align, inlineContent = inline, modifier = modifier)
 }
 
-/** الصيغة المفردة وحدها لها ميدالية؛ المثنى والجمع يُرسمان نصًّا كما وردا. */
-private const val RDI_SINGULAR = "رضي الله عنه"
 
-private fun buildMedalText(src: String, hasSaw: Boolean, hasRdi: Boolean): AnnotatedString {
-    return buildAnnotatedString {
-        var i = 0
-        while (i < src.length) {
-            val ch = src[i]
-            if (ch == '\uFDFA' && hasSaw) {
-                appendInlineContent("saw", "ﷺ")
-                i++
-                continue
-            }
-            if (hasRdi && src.startsWith(RDI_SINGULAR, i)) {
-                // نتأكد أن ما بعدها ليس «ما» ولا «م» ولا حرفًا آخر يكمّل صيغة المثنى أو الجمع
-                val after = src.getOrNull(i + RDI_SINGULAR.length)
-                if (after == null || after !in "م") {
-                    appendInlineContent("rdi", RDI_SINGULAR)
-                    i += RDI_SINGULAR.length
-                    continue
-                }
-            }
-            append(ch)
-            i++
+/** رابط التحميل الثابت: نفس رابط «مشاركة التطبيق» في MainActivity.kt (متغيّرش). */
+const val APP_DOWNLOAD_URL = "https://rafiq-sunnah-apk.hazem-elkashef.workers.dev/rafiq.apk"
+
+/** نموذج مقترح: 0 = بدون أزرار، 1 = أيقونتان في سطر العنوان، 2 = زرّان تحت «الراوي». */
+var ActionsProto = 2
+/** صياغة سطر المصدر: 1 = «المصدر: …»، 2 = «من تطبيق … حمّله من هنا». */
+var SourceProto = 1
+/** رسالة التأكيد بعد النسخ (تظهر كشريط سفلي). */
+var CopyToastMsg by mutableStateOf<String?>(null)
+
+fun hadithShareText(h: QHadith, bookName: String): String {
+    val sb = StringBuilder()
+    sb.append(num(h.n)).append("- ").append(h.m.trim()).append("\n\n")
+    if (h.sf.isNotBlank()) sb.append("الراوي: ").append(h.sf.trim()).append("\n")
+    val where = listOfNotNull(
+        bookName,
+        h.k.takeIf { it.isNotBlank() && it != bookName },
+        h.b.takeIf { it.isNotBlank() }
+    ).joinToString(" · ")
+    sb.append(where).append(" · الحديث ").append(num(h.n)).append("\n\n")
+    if (SourceProto == 2) sb.append("من تطبيق رفيق حفظ السنة، حمّله من هنا:\n")
+    else sb.append("المصدر: تطبيق رفيق حفظ السنة\n")
+    sb.append(APP_DOWNLOAD_URL)
+    return sb.toString()
+}
+
+@Composable
+private fun HadithActions(h: QHadith, bookName: String, tint: Color, iconsOnly: Boolean) {
+    val ctx = LocalContext.current
+    val copy = {
+        val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText("حديث", hadithShareText(h, bookName)))
+        CopyToastMsg = "اتنسخ الحديث " + num(h.n)
+    }
+    val share = {
+        val i = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, hadithShareText(h, bookName))
+        ctx.startActivity(Intent.createChooser(i, "مشاركة الحديث"))
+    }
+    if (iconsOnly) {
+        IconButton(onClick = { copy() }, modifier = Modifier.size(36.dp)) {
+            Icon(Icons.Default.ContentCopy, contentDescription = "انسخ الحديث", tint = tint, modifier = Modifier.size(20.dp))
+        }
+        IconButton(onClick = { share() }, modifier = Modifier.size(36.dp)) {
+            Icon(Icons.Default.Share, contentDescription = "شارك الحديث", tint = tint, modifier = Modifier.size(20.dp))
+        }
+    } else {
+        OutlinedButton(onClick = { copy() }, modifier = Modifier.height(36.dp), contentPadding = PaddingValues(horizontal = 12.dp)) {
+            Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(4.dp)); Text("انسخ", fontSize = 13.sp)
+        }
+        Spacer(Modifier.width(8.dp))
+        OutlinedButton(onClick = { share() }, modifier = Modifier.height(36.dp), contentPadding = PaddingValues(horizontal = 12.dp)) {
+            Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(4.dp)); Text("شارك", fontSize = 13.sp)
         }
     }
 }
+
+/** ألوان ميداليات الطبع زي ملفات التصدير: رضي الله … 8B1A1A، وﷺ أسود. */
+private val NumInk = Color(0xFF157A3C)
+
+/** سطر الباب: لون ميدالية ﷺ (8B1A1A) ومقاس ١٦sp — قرار الدكتور ٢٠٢٦-١٢-١٥. */
+private val BabInk = Color(0xFF8B1A1A)
+private const val BAB_SP = 16
+
+/** نسبة مقاس رقم الحديث إلى مقاس المتن (Tajawal Bold ١٤ مقابل Amiri ٢١). */
+private const val NUM_TO_MATN = 14f / 21f
+
+/** صيغ التبجيل الخمس: العبارة، وما يُقرأ منها للقارئ، وملف الميدالية، ونسبة عرضها لارتفاعها.
+ *  الأطول أولًا حتى لا تبتلع «عنه» أوّل «عنهما». الملفات مولّدة من خط رموز الطبع:
+ *  F068 عنه · F069 عنها · F06A عنهم · F06B عنهما · F06C عنهن، وﷺ = F067. */
+private val HONOR: List<Quad> = listOf(
+    // «عنهما» (١٣ حرفًا) لازم تتجرب قبل «عنهم» (١٢)، وإلا «عنهما» تتحوّل لميدالية «عنهم» + «ا» سايبة
+    Quad("رضي الله عنهما", "رضي الله عنهما", "rdi6b", 1.2007f),
+    Quad("رضي الله عنهم", "رضي الله عنهم", "rdi6a", 1.4589f),
+    Quad("رضي الله عنهن", "رضي الله عنهن", "rdi6c", 1.4211f),
+    Quad("رضي الله عنها", "رضي الله عنها", "rdi69", 1.1908f),
+    Quad("رضي الله عنه", "رضي الله عنه", "rdi68", 1.2056f)
+)
+/** يشيل الحركات والتطويل من النص، وبيرجّع النص المنظّف وموضع كل حرف منه في النص الأصلي. */
+private fun stripHarakat(src: String): Pair<String, IntArray> {
+    val sb = StringBuilder(src.length)
+    val map = IntArray(src.length)
+    var n = 0
+    src.forEachIndexed { i, c ->
+        val d = c.code
+        val mark = d in 0x0610..0x061A || d in 0x064B..0x065F || d == 0x0670 ||
+            d in 0x06D6..0x06ED || d == 0x0640
+        if (!mark) { sb.append(c); map[n++] = i }
+    }
+    return sb.toString() to map.copyOf(n)
+}
+
+private data class Quad(val first: String, val second: String, val third: String, val fourth: Float)
 
 private fun medalBitmap(ctx: Context, path: String): android.graphics.Bitmap? = runCatching {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -178,6 +312,53 @@ private fun medalBitmap(ctx: Context, path: String): android.graphics.Bitmap? = 
 /** صف في فهرس الكتاب: عنوان يُقرأ، وسطر يوضّح مداه، ورقم الحديث الذي ينتقل إليه. */
 data class IndexRow(val label: String, val sub: String, val n: Int)
 
+/** فهرس الكتاب: قسم لكل باب بترتيب القراءة، وأبواب «بلا حديث» ليها صف برقمها السالب. */
+fun buildIndexRows(pool: List<QHadith>, bookName: String): List<IndexRow> {
+    val sections = ArrayList<Triple<String, String, Int>>()
+    var lastKey = ""
+    pool.forEach { h ->
+        if (h.n == 0) return@forEach
+        val key = h.k + "|" + h.b
+        if (key != lastKey) {
+            sections.add(Triple(h.k, h.b, h.n))
+            lastKey = key
+        }
+    }
+    return if (sections.size > 1) {
+        sections.map { sec ->
+            IndexRow(
+                label = sec.second.ifBlank { sec.first.ifBlank { bookName } },
+                sub = if (sec.third < 0) "باب بلا حديث"
+                      else (if (sec.first.isNotBlank() && sec.first != sec.second) sec.first + " · " else "") + "الحديث " + num(sec.third),
+                n = sec.third
+            )
+        }
+    } else {
+        pool.filter { it.n > 0 }.chunked(10).map { g ->
+            IndexRow(
+                label = g.first().h.take(70).trim() + (if (g.first().h.length > 70) "…" else ""),
+                sub = "الحديث " + num(g.first().n) + " – " + num(g.last().n),
+                n = g.first().n
+            )
+        }
+    }
+}
+
+/** جسم فهرس الكتاب — يستخدمه الحوار والاختبار نفسه. */
+@Composable
+fun BookIndexList(rows: List<IndexRow>, onPick: (IndexRow) -> Unit, modifier: Modifier = Modifier) {
+    val pal = LocalPal.current
+    Column(modifier.fillMaxWidth().heightIn(min = 220.dp, max = 420.dp).verticalScroll(rememberScrollState())) {
+        rows.forEach { row ->
+            Column(Modifier.fillMaxWidth().clickable { onPick(row) }.padding(vertical = 10.dp)) {
+                Text(row.label, fontSize = 14.sp, color = TextDark, maxLines = 2)
+                Text(row.sub, fontSize = 12.sp, color = SubText, modifier = Modifier.padding(top = 2.dp))
+            }
+            Box(Modifier.fillMaxWidth().height(1.dp).background(pal.line))
+        }
+    }
+}
+
 /** قارئ الكتاب: العنوان بلون، والمتن بلون مختار، والميداليتان داخل النص.
  *  الموضع الابتدائي مِلك هذه الشاشة: يُقرأ مرة عند الفتح، والقفز يعيد بناء الجسم على الموضع الجديد
  *  بدل أن يطلب من قائمة قائمة أن تمرّر نفسها. */
@@ -188,7 +369,7 @@ fun BookReaderScreen(st: AppState, onBack: () -> Unit) {
     val bookV = st.readerBook
     var startHadith by remember(bookV) {
         mutableStateOf(
-            st.readerHadith.takeIf { it > 0 }
+            st.readerHadith.takeIf { it != 0 }   // السالب = بلوك «باب بلا حديث»
                 ?: rp.mark(bookV).takeIf { it > 0 }
                 ?: rp.lastHadith(bookV)
         )
@@ -215,44 +396,14 @@ fun ReaderBody(st: AppState, bookV: Int, startHadith: Int, onJump: (Int) -> Unit
     var idxDlg by remember { mutableStateOf(false) }
     var colorDlg by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val idxOf = remember(pool) { pool.mapIndexed { i, h -> h.n to i }.toMap() }
+    val idxOf = remember(pool) { pool.mapIndexedNotNull { i, h -> if (h.n != 0) h.n to i else null }.toMap() }
     // الموضع الابتدائي: أول فهرسة للجسم تُبنى على هذا الحديث مباشرة
     val startIdx = remember(startHadith, pool) { idxOf[startHadith] ?: 0 }
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = startIdx)
-    val sections = remember(pool) {
-        val out = ArrayList<Triple<String, String, Int>>()
-        var lastKey = ""
-        pool.forEach { h ->
-            val key = h.k + "|" + h.b
-            if (key != lastKey) {
-                out.add(Triple(h.k, h.b, h.n))
-                lastKey = key
-            }
-        }
-        out
-    }
-    val indexRows = remember(pool, sections) {
-        if (sections.size > 1) {
-            sections.map { sec ->
-                IndexRow(
-                    label = sec.second.ifBlank { sec.first.ifBlank { bookName } },
-                    sub = (if (sec.first.isNotBlank() && sec.first != sec.second) sec.first + " · " else "") + "الحديث " + num(sec.third),
-                    n = sec.third
-                )
-            }
-        } else {
-            pool.chunked(10).map { g ->
-                IndexRow(
-                    label = g.first().h.take(70).trim() + (if (g.first().h.length > 70) "…" else ""),
-                    sub = "الحديث " + num(g.first().n) + " – " + num(g.last().n),
-                    n = g.first().n
-                )
-            }
-        }
-    }
+    val indexRows = remember(pool, bookName) { buildIndexRows(pool, bookName) }
     val pageMode = st.store.unit == "page"
     val per = rp.perPage
-    val pages = remember(pool, per) { pool.chunked(per) }
+    val pages = remember(pool, per) { pool.filter { it.n > 0 }.chunked(per) }
     var pageIdx by remember { mutableStateOf(startIdx / per.coerceAtLeast(1)) }
     val current by remember(pageMode, pageIdx) {
         derivedStateOf {
@@ -393,15 +544,16 @@ fun ReaderBody(st: AppState, bookV: Int, startHadith: Int, onJump: (Int) -> Unit
                     LazyColumn(Modifier.weight(1f).background(bg).padding(horizontal = 14.dp), state = pageState) {
                         items(count = pageRows.size) { pi ->
                             val h = pageRows[pi]
-                            if (h.n == focusHadith) {
+                                    if (h.n == focusHadith) {
                                 Text("هنا", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White,
                                     modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(pal.mem)
                                         .padding(horizontal = 6.dp, vertical = 2.dp))
                                 Spacer(Modifier.height(4.dp))
                             }
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(bookName + " · الحديث " + num(h.n), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = pal.mem)
+                                Text("الحديث " + num(h.n), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = pal.mem)
                                 Spacer(Modifier.weight(1f))
+                                if (ActionsProto == 1) HadithActions(h, bookName, softC, true)
                                 if (h.n == marked) {
                                     Row(Modifier.background(pal.mem, RoundedCornerShape(20.dp))
                                         .padding(horizontal = 8.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -411,16 +563,19 @@ fun ReaderBody(st: AppState, bookV: Int, startHadith: Int, onJump: (Int) -> Unit
                                     }
                                 }
                             }
-                            val sub = listOfNotNull(
-                                h.k.takeIf { it.isNotBlank() && it != bookName },
-                                h.b.takeIf { it.isNotBlank() }
-                            ).joinToString(" · ")
+                            // اسم الكتاب بقى في الشريط الكبير، فالسطر الصغير للباب فقط
+                            val sub = h.b
                             if (sub.isNotBlank()) Text(sub, fontSize = 13.sp, color = softC, modifier = Modifier.padding(top = 4.dp))
                             Spacer(Modifier.height(10.dp))
-                            MedalMatn(text = h.m, ink = inkC, sizeSp = fs, lineSp = (fs * 2.1f).toInt(), modifier = Modifier.fillMaxWidth())
-                            Spacer(Modifier.height(8.dp))
-                            Text("الراوي: " + h.sf, fontSize = 12.sp, color = softC)
-                            Spacer(Modifier.height(12.dp))
+                            // الرقم بيظهر في سطر العنوان فوق؛ رقم المتن هنا كان بيكرّره (العرض فقط، النص في البنك ما اتغيرش)
+                            MedalMatn(text = h.m, ink = inkC, sizeSp = fs, lineSp = (fs * 2.1f).toInt(), number = null, modifier = Modifier.fillMaxWidth())
+                            Spacer(Modifier.height(16.dp))
+                            // سطر «الراوي:» اتشال من القراءة (اسم الراوي مذكور في أول المتن)،
+                            // والبيانات زي ما هي — «من الراوي» بيعتمد على sf.
+                            if (ActionsProto == 2) {
+                                Row(verticalAlignment = Alignment.CenterVertically) { HadithActions(h, bookName, softC, false) }
+                                Spacer(Modifier.height(12.dp))
+                            }
                             Box(Modifier.fillMaxWidth().height(1.dp).background(if (paper == 2) Color(0xFF2E2822) else pal.line))
                             Spacer(Modifier.height(12.dp))
                         }
@@ -431,9 +586,26 @@ fun ReaderBody(st: AppState, bookV: Int, startHadith: Int, onJump: (Int) -> Unit
                 pages.getOrNull(pageIdx)?.firstOrNull()?.let { rp.setLastHadith(bookV, it.n) }
             }
         } else {
+            val curRec by remember {
+                derivedStateOf { pool.getOrNull(listState.firstVisibleItemIndex) }
+            }
+            BabBar(curRec?.k ?: "", inkC, pal, paper)
             LazyColumn(Modifier.weight(1f).background(bg), state = listState) {
                 items(count = pool.size) { i ->
                     val h = pool[i]
+                    if (h.n <= 0) {
+                        // باب بلا حديث: عنوان الباب ونصه فقط، بلا رقم حديث وبلا أزرار مشاركة أو نسخ.
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp)) {
+                            if (h.b.isNotBlank()) Text(h.b, fontSize = BAB_SP.sp, fontWeight = FontWeight.Medium,
+                                color = BabInk, modifier = Modifier.padding(top = 2.dp))
+                            Spacer(Modifier.height(8.dp))
+                            MedalMatn(text = h.m, ink = inkC, sizeSp = fs, lineSp = (fs * 2.1f).toInt(),
+                                number = null, modifier = Modifier.fillMaxWidth())
+                            Spacer(Modifier.height(12.dp))
+                            Box(Modifier.fillMaxWidth().height(1.dp).background(if (paper == 2) Color(0xFF2E2822) else pal.line))
+                        }
+                        return@items
+                    }
                     Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp)) {
                         if (h.n == focusHadith) {
                             Text("هنا", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White,
@@ -442,8 +614,9 @@ fun ReaderBody(st: AppState, bookV: Int, startHadith: Int, onJump: (Int) -> Unit
                             Spacer(Modifier.height(4.dp))
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(bookName + " · الحديث " + num(h.n), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = pal.mem)
+                            Text("الحديث " + num(h.n), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = pal.mem)
                             Spacer(Modifier.weight(1f))
+                            if (ActionsProto == 1) HadithActions(h, bookName, softC, true)
                             if (h.n == marked) {
                                 Row(Modifier.background(pal.mem, RoundedCornerShape(20.dp))
                                     .padding(horizontal = 8.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -453,16 +626,20 @@ fun ReaderBody(st: AppState, bookV: Int, startHadith: Int, onJump: (Int) -> Unit
                                 }
                             }
                         }
-                        val sub = listOfNotNull(
-                            h.k.takeIf { it.isNotBlank() && it != bookName },
-                            h.b.takeIf { it.isNotBlank() }
-                        ).joinToString(" · ")
-                        if (sub.isNotBlank()) Text(sub, fontSize = 13.sp, color = softC, modifier = Modifier.padding(top = 4.dp))
+                        // سطر الباب: بلون ميدالية ﷺ (BabInk = 0xFF8B1A1A) ومقاس ١٦sp
+                        if (h.b.isNotBlank()) {
+                            Text(h.b, fontSize = BAB_SP.sp, fontWeight = FontWeight.Medium, color = BabInk,
+                                maxLines = 1, modifier = Modifier.padding(top = 5.dp))
+                        }
                         Spacer(Modifier.height(10.dp))
-                        MedalMatn(text = h.m, ink = inkC, sizeSp = fs, lineSp = (fs * 2.1f).toInt(), modifier = Modifier.fillMaxWidth())
-                        Spacer(Modifier.height(8.dp))
-                        Text("الراوي: " + h.sf, fontSize = 12.sp, color = softC)
-                        Spacer(Modifier.height(12.dp))
+                        // الرقم في سطر العنوان فوق؛ من غير تكرار قبل المتن (العرض فقط)
+                        MedalMatn(text = h.m, ink = inkC, sizeSp = fs, lineSp = (fs * 2.1f).toInt(), number = null, modifier = Modifier.fillMaxWidth())
+                        Spacer(Modifier.height(16.dp))
+                        // سطر «الراوي:» اتشال من القراءة؛ البيانات و«من الراوي» ما اتلمسوش.
+                        if (ActionsProto == 2) {
+                            Row(verticalAlignment = Alignment.CenterVertically) { HadithActions(h, bookName, softC, false) }
+                            Spacer(Modifier.height(12.dp))
+                        }
                         Box(Modifier.fillMaxWidth().height(1.dp).background(if (paper == 2) Color(0xFF2E2822) else pal.line))
                     }
                 }
@@ -479,18 +656,10 @@ fun ReaderBody(st: AppState, bookV: Int, startHadith: Int, onJump: (Int) -> Unit
                 if (indexRows.isEmpty()) {
                     Text("مفيش فهرس للكتاب ده", fontSize = 14.sp, color = SubText)
                 } else {
-                    Column(Modifier.fillMaxWidth().heightIn(min = 220.dp, max = 420.dp).verticalScroll(rememberScrollState())) {
-                        indexRows.forEach { row ->
-                            Column(Modifier.fillMaxWidth().clickable {
-                                st.readerHadith = row.n
-                                idxDlg = false
-                            }.padding(vertical = 10.dp)) {
-                                Text(row.label, fontSize = 14.sp, color = TextDark, maxLines = 2)
-                                Text(row.sub, fontSize = 12.sp, color = SubText, modifier = Modifier.padding(top = 2.dp))
-                            }
-                            Box(Modifier.fillMaxWidth().height(1.dp).background(pal.line))
-                        }
-                    }
+                    BookIndexList(indexRows, onPick = { row ->
+                        st.readerHadith = row.n
+                        idxDlg = false
+                    })
                 }
             },
             confirmButton = { TextButton(onClick = { idxDlg = false }) { Text("إغلاق") } }
@@ -579,7 +748,7 @@ fun ReadPickScreen(st: AppState, onBack: () -> Unit) {
         val bdata = remember(st.tick) { st.store.bookSnapshot() }
         val today = remember { dayStart(System.currentTimeMillis()) }
         RawiCatalog.books.forEach { bk ->
-            val count = remember(bk.v) { QuizData.readingForBook(ctx, bk.v).size }
+            val count = remember(bk.v) { QuizData.readingForBook(ctx, bk.v).count { it.n > 0 } }
             val last = remember(bk.v) { rp.lastHadith(bk.v) }
             // نفس شريط شاشة التسجيل والثلاثة أعداد، حتى يقرأ حالته من المكانين بالشكل نفسه
             val rows = remember(bk.v, unit, st.tick) { bookRows(QuizData.readingForBook(ctx, bk.v), bk.v, unit, rp.perPage, bdata, today) }
@@ -619,7 +788,7 @@ fun BookOpenCard(bookV: Int, name: String, onClick: () -> Unit) {
     val ctx = LocalContext.current
     val pal = LocalPal.current
     val rp = remember { ReaderPrefs(ctx) }
-    val count = remember(bookV) { QuizData.readingForBook(ctx, bookV).size }
+    val count = remember(bookV) { QuizData.readingForBook(ctx, bookV).count { it.n > 0 } }
     val last = remember(bookV) { rp.lastHadith(bookV) }
     Surface(color = CardBg, shape = RoundedCornerShape(10.dp), shadowElevation = 1.dp,
         modifier = Modifier.fillMaxWidth().clickable { onClick() }) {

@@ -540,6 +540,7 @@ var pendingOpenSchedule = false
 
 class MainActivity : ComponentActivity() {    override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        SplitMig.run(this)   // ترحيل أرقام الأحاديث مرة واحدة بعد فصل السجلات المدموجة
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.statusBarColor = AColor.TRANSPARENT
         window.navigationBarColor = AColor.TRANSPARENT
