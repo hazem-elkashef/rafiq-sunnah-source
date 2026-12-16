@@ -928,6 +928,35 @@ fun ReadPickScreen(st: AppState, onBack: () -> Unit) {
                 }
             }
         }
+        // ملفات المستورد ومجلداته جزء من مكتبة القراءة والحفظ، مش في «مجلداتي» بس
+        val myBooks = remember(st.tick) { Books.list(ctx) }
+        if (myBooks.isNotEmpty()) {
+            Spacer(Modifier.height(12.dp))
+            SectionHeader("مجلداتك وملفاتك")
+            myBooks.forEach { b ->
+                Surface(color = CardBg, shape = RoundedCornerShape(10.dp), shadowElevation = 1.dp,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable {
+                        st.vol = b.id
+                        if (b.hasFile) { st.jumpPage = 1; st.go(Scr.BookViewer) } else st.go(Scr.BookPages)
+                    }) {
+                    Row(Modifier.padding(horizontal = 14.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(b.name, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = pal.mem)
+                            Text(num(b.pages) + " صفحة · " + Books.kindLabel(b.kind), fontSize = 12.sp, color = SubText,
+                                modifier = Modifier.padding(top = 2.dp))
+                        }
+                        if (b.hasFile) {
+                            TextButton(onClick = { st.vol = b.id; st.jumpPage = 1; st.go(Scr.BookViewer) }) {
+                                Text("اقرأ", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        TextButton(onClick = { st.vol = b.id; st.go(Scr.BookPages) }) {
+                            Text("تسجيل", fontSize = 14.sp, color = SubText)
+                        }
+                    }
+                }
+            }
+        }
         Spacer(Modifier.height(14.dp))
     }
 }

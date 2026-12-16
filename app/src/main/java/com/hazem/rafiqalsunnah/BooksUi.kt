@@ -124,81 +124,86 @@ fun BooksScreen(st: AppState, onBack: () -> Unit) {
     // وصل من «إضافة مجلد»: افتح نافذة الإضافة فورًا، مرة واحدة.
     LaunchedEffect(Unit) { if (st.addBook) { st.addBook = false; dlg = true } }
     AppBar("مجلداتي", onBack = onBack, icon = Icons.Default.Folder)
-    Column(Modifier.fillMaxSize()) {
-        Surface(color = CardBg, modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp), shape = RoundedCornerShape(10.dp), shadowElevation = 1.dp) {
-            Column(Modifier.padding(14.dp)) {
-                Button(onClick = {
-                    runCatching {
-                        filePicker.launch(arrayOf("*/*"))
+    // الشاشة كلها قائمة واحدة بتتسحب: كارت الاستيراد، ثم الكتب الثلاثة، ثم مجلداتك.
+    // مفيش حاجة ثابتة فوق: الكتب بتطلع لفوق مع السحب زي أي عنصر تاني، والمجلدات المستوردة بتوصل كاملة.
+    LazyColumn(Modifier.fillMaxSize()) {
+        item {
+            Surface(color = CardBg, modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp), shape = RoundedCornerShape(10.dp), shadowElevation = 1.dp) {
+                Column(Modifier.padding(14.dp)) {
+                    Button(onClick = {
+                        runCatching {
+                            filePicker.launch(arrayOf("*/*"))
+                        }
+                    }, modifier = Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(10.dp)) {
+                        Icon(Icons.Default.Folder, contentDescription = null, modifier = Modifier.size(19.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("استيراد ملف من الجهاز", fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     }
-                }, modifier = Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(10.dp)) {
-                    Icon(Icons.Default.Folder, contentDescription = null, modifier = Modifier.size(19.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("استيراد ملف من الجهاز", fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                }
-                Spacer(Modifier.height(6.dp))
-                Text("PDF أو وورد (docx) أو صورة. الملف بيتحفظ جوه التطبيق، وتقدر تقراه وتكبّره من غير إنترنت.",
-                    fontSize = 13.sp, color = SubText)
-                Spacer(Modifier.height(10.dp))
-                OutlinedButton(onClick = { dlg = true }, modifier = Modifier.fillMaxWidth().height(44.dp),
-                    shape = RoundedCornerShape(10.dp)) {
-                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("إضافة مجلد للتتبع", fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                }
-                Spacer(Modifier.height(6.dp))
-                Text("اسم وعدد صفحات بس، من غير ملف. للتسجيل والمراجعة على مجلد مش موجود عندك.",
-                    fontSize = 13.sp, color = SubText)
-                if (msg.isNotBlank()) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(msg, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = if (msgBad) pal.miss else pal.mem)
+                    Spacer(Modifier.height(6.dp))
+                    Text("PDF أو وورد (docx) أو صورة. الملف بيتحفظ جوه التطبيق، وتقدر تقراه وتكبّره من غير إنترنت.",
+                        fontSize = 13.sp, color = SubText)
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedButton(onClick = { dlg = true }, modifier = Modifier.fillMaxWidth().height(44.dp),
+                        shape = RoundedCornerShape(10.dp)) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("إضافة مجلد للتتبع", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text("اسم وعدد صفحات بس، من غير ملف. للتسجيل والمراجعة على مجلد مش موجود عندك.",
+                        fontSize = 13.sp, color = SubText)
+                    if (msg.isNotBlank()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(msg, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = if (msgBad) pal.miss else pal.mem)
+                    }
                 }
             }
         }
         // هذه الشاشة للتسجيل: كل بطاقة كتاب تفتح شاشة تسجيل الحفظ والمراجعة، لا القارئ.
-        SectionHeader("الكتب الثلاثة · للتسجيل")
-        RawiCatalog.books.forEach { bk ->
+        item { SectionHeader("الكتب الثلاثة · للتسجيل") }
+        items(RawiCatalog.books.size) { i ->
+            val bk = RawiCatalog.books[i]
             BookOpenCard(bk.v, bk.name) { st.readerBook = bk.v; st.go(Scr.BookRecord) }
             Spacer(Modifier.height(8.dp))
         }
-        Spacer(Modifier.height(4.dp))
-        SectionHeader("مجلداتك")
+        item { SectionHeader("مجلداتك") }
         if (books.isEmpty()) {
-            Surface(color = CardBg, modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
-                shape = RoundedCornerShape(10.dp), shadowElevation = 1.dp) {
-                Column(Modifier.padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("مفيش مجلدات من عندك لسه", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = TextDark)
-                    Text("الكتب الثلاثة فوق شغالة من غير ما تضيف حاجة. لو عندك ملف PDF أو وورد أو صورة، اضغط «استيراد ملف من الجهاز».", fontSize = 12.sp,
-                        color = SubText, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
+            item {
+                Surface(color = CardBg, modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+                    shape = RoundedCornerShape(10.dp), shadowElevation = 1.dp) {
+                    Column(Modifier.padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("مفيش مجلدات من عندك لسه", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = TextDark)
+                        Text("الكتب الثلاثة فوق شغالة من غير ما تضيف حاجة. لو عندك ملف PDF أو وورد أو صورة، اضغط «استيراد ملف من الجهاز».", fontSize = 12.sp,
+                            color = SubText, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
+                    }
                 }
             }
         } else {
-            LazyColumn(Modifier.fillMaxSize().weight(1f).navigationBarsPadding()) {
-                items(count = books.size) { i ->
-                    val b = books[i]
-                    Surface(color = CardBg, modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp), shape = RoundedCornerShape(10.dp), shadowElevation = 1.dp) {
-                        Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f).clickable {
-                                st.vol = b.id
-                                if (b.hasFile) { st.jumpPage = 1; st.go(Scr.BookViewer) } else st.go(Scr.BookPages)
-                            }) {
-                                Text(b.name, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = TextDark)
-                                Text(num(b.pages) + " صفحة · " + Books.kindLabel(b.kind), fontSize = 13.sp, color = SubText)
-                            }
-                            if (b.hasFile) {
-                                TextButton(onClick = { st.vol = b.id; st.jumpPage = 1; st.go(Scr.BookViewer) }) {
-                                    Text("اقرأ", fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                                }
-                            }
-                            TextButton(onClick = { st.vol = b.id; st.go(Scr.BookPages) }) {
-                                Text("تسجيل", fontSize = 14.sp, color = SubText)
-                            }
-                            IconButton(onClick = { del = b }) { Icon(Icons.Default.Delete, contentDescription = "حذف", tint = SubText, modifier = Modifier.size(20.dp)) }
+            items(books.size) { i ->
+                val b = books[i]
+                Surface(color = CardBg, modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp), shape = RoundedCornerShape(10.dp), shadowElevation = 1.dp) {
+                    Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f).clickable {
+                            st.vol = b.id
+                            if (b.hasFile) { st.jumpPage = 1; st.go(Scr.BookViewer) } else st.go(Scr.BookPages)
+                        }) {
+                            Text(b.name, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = TextDark)
+                            Text(num(b.pages) + " صفحة · " + Books.kindLabel(b.kind), fontSize = 13.sp, color = SubText)
                         }
+                        if (b.hasFile) {
+                            TextButton(onClick = { st.vol = b.id; st.jumpPage = 1; st.go(Scr.BookViewer) }) {
+                                Text("اقرأ", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        TextButton(onClick = { st.vol = b.id; st.go(Scr.BookPages) }) {
+                            Text("تسجيل", fontSize = 14.sp, color = SubText)
+                        }
+                        IconButton(onClick = { del = b }) { Icon(Icons.Default.Delete, contentDescription = "حذف", tint = SubText, modifier = Modifier.size(20.dp)) }
                     }
                 }
             }
         }
+        item { Spacer(Modifier.fillMaxWidth().navigationBarsPadding().height(24.dp)) }
     }
     if (dlg) AddBookDialog(st) { dlg = false; msg = "" }
     val d = del

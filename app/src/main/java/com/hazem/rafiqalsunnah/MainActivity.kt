@@ -620,8 +620,12 @@ fun Root() {
     CompositionLocalProvider(LocalPal provides pal) {
         MaterialTheme(colorScheme = rafiqScheme(pal)) {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            // القائمة الجانبية تفتح من زرها أو من سحبة على الشاشات اللي فيها الزر بس.
+            // على أي شاشة تانية (زي قارئ الملفات) مفيش سحب يفتحها، فسحب الصفحة مايتخطفش.
+            val drawerGestures = st.scr == Scr.Home || st.scr == Scr.Mid || st.scr == Scr.Track
             ModalNavigationDrawer(
                 drawerState = drawerState,
+                gesturesEnabled = drawerGestures,
                 drawerContent = {
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                         ModalDrawerSheet(modifier = Modifier.width(300.dp), drawerContainerColor = CardBg) {
