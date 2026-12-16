@@ -39,6 +39,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.MenuBook
@@ -482,46 +484,61 @@ fun BookViewerScreen(st: AppState, bookId: Int, onBack: () -> Unit) {
     AppBar(book.name, onBack = onBack)
     Column(Modifier.fillMaxSize()) {
         Surface(color = CardBg, modifier = Modifier.fillMaxWidth(), shadowElevation = 1.dp) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (!isText) {
-                    TextButton(onClick = { if (page > 1) { page -= 1; resetZoom() } }, enabled = page > 1) {
-                        Text("السابق", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            Column {
+                // شريط التحكم: التالي يمين · رقم الصفحة في الوسط كزر مستقل · السابق شمال
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (!isText) {
+                        TextButton(onClick = { if (page < book.pages) { page += 1; resetZoom() } }, enabled = page < book.pages) {
+                            Text("التالي", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                            Icon(Icons.Default.ChevronLeft, contentDescription = null, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                        Box(Modifier.clip(RoundedCornerShape(20.dp)).background(RowBg)
+                            .border(1.dp, LineCol, RoundedCornerShape(20.dp))
+                            .clickable { jumpText = page.toString(); jumpDlg = true }
+                            .padding(horizontal = 16.dp, vertical = 7.dp)) {
+                            Text(
+                                if (book.pages <= 1) "صفحة واحدة" else "صفحة " + num(page) + " من " + num(book.pages),
+                                fontSize = 15.sp, fontWeight = FontWeight.Bold, color = TextDark)
+                        }
+                    }
+                    if (!isText) {
+                        TextButton(onClick = { if (page > 1) { page -= 1; resetZoom() } }, enabled = page > 1) {
+                            Icon(Icons.Default.ChevronRight, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Text("السابق", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        }
+                    } else {
+                        IconButton(onClick = {
+                            fontIdx = (fontIdx - 1).coerceAtLeast(0); BookReadStyle.setSizeIndex(ctx, fontIdx)
+                        }, enabled = fontIdx > 0) {
+                            Icon(Icons.Default.Remove, contentDescription = "تصغير الخط", tint = if (fontIdx > 0) TextDark else SubText)
+                        }
+                        IconButton(onClick = {
+                            fontIdx = (fontIdx + 1).coerceAtMost(BookReadStyle.sizes.size - 1); BookReadStyle.setSizeIndex(ctx, fontIdx)
+                        }, enabled = fontIdx < BookReadStyle.sizes.size - 1) {
+                            Icon(Icons.Default.Add, contentDescription = "تكبير الخط",
+                                tint = if (fontIdx < BookReadStyle.sizes.size - 1) TextDark else SubText)
+                        }
                     }
                 }
-                Text(
-                    if (book.pages <= 1) "صفحة واحدة" else "صفحة " + num(page) + " من " + num(book.pages),
-                    fontSize = 14.sp, fontWeight = FontWeight.Bold, color = TextDark,
-                    textAlign = TextAlign.Center, modifier = Modifier.weight(1f).clickable { jumpText = page.toString(); jumpDlg = true }
-                )
                 if (!isText) {
-                    TextButton(onClick = { if (page < book.pages) { page += 1; resetZoom() } }, enabled = page < book.pages) {
-                        Text("التالي", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    HorizontalDivider(color = LineCol, modifier = Modifier.padding(horizontal = 12.dp))
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        // الزوم: + على اليمين و− على الشمال، كل واحد في كادر مستقل وبينهم فاصل صغير
+                        ZoomBtn(Icons.Default.Add) { zoom = (zoom + 0.4f).coerceAtMost(6f) }
+                        Spacer(Modifier.width(8.dp))
+                        ZoomBtn(Icons.Default.Remove) {
+                            zoom = (zoom - 0.4f).coerceAtLeast(1f)
+                            if (zoom <= 1f) { panX = 0f; panY = 0f }
+                        }
+                        Text(if (zoom <= 1.001f) "بإصبعين: كبّر واسحب" else "تكبير " + num((zoom * 100).toInt()) + "٪",
+                            fontSize = 12.sp, color = SubText, textAlign = TextAlign.End,
+                            modifier = Modifier.weight(1f).padding(horizontal = 10.dp))
+                        if (zoom > 1.001f) TextButton(onClick = { resetZoom() }) {
+                            Text("إرجاع", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        }
                     }
-                } else {
-                    IconButton(onClick = {
-                        fontIdx = (fontIdx - 1).coerceAtLeast(0); BookReadStyle.setSizeIndex(ctx, fontIdx)
-                    }, enabled = fontIdx > 0) {
-                        Icon(Icons.Default.Remove, contentDescription = "تصغير الخط", tint = if (fontIdx > 0) TextDark else SubText)
-                    }
-                    IconButton(onClick = {
-                        fontIdx = (fontIdx + 1).coerceAtMost(BookReadStyle.sizes.size - 1); BookReadStyle.setSizeIndex(ctx, fontIdx)
-                    }, enabled = fontIdx < BookReadStyle.sizes.size - 1) {
-                        Icon(Icons.Default.Add, contentDescription = "تكبير الخط",
-                            tint = if (fontIdx < BookReadStyle.sizes.size - 1) TextDark else SubText)
-                    }
-                }
-            }
-            if (!isText) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 0.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { zoom = (zoom - 0.4f).coerceAtLeast(1f); if (zoom <= 1f) { panX = 0f; panY = 0f } }) {
-                        Icon(Icons.Default.ZoomOut, contentDescription = "تصغير", tint = TextDark)
-                    }
-                    IconButton(onClick = { zoom = (zoom + 0.4f).coerceAtMost(6f) }) {
-                        Icon(Icons.Default.ZoomIn, contentDescription = "تكبير", tint = TextDark)
-                    }
-                    Text(if (zoom <= 1.001f) "بإصبعين: كبّر واسحب" else "تكبير " + num((zoom * 100).toInt()) + "٪",
-                        fontSize = 12.sp, color = SubText, modifier = Modifier.weight(1f))
-                    if (zoom > 1.001f) TextButton(onClick = { resetZoom() }) { Text("إرجاع", fontSize = 13.sp) }
                 }
             }
         }
@@ -617,6 +634,16 @@ fun BookViewerScreen(st: AppState, bookId: Int, onBack: () -> Unit) {
                 }) { Text("انتقال") }
             },
             dismissButton = { TextButton(onClick = { jumpDlg = false }) { Text("إلغاء") } })
+    }
+}
+
+/** زر تكبير/تصغير في كادر مستقل، بنفس شكل أزرار الشريط. */
+@Composable
+private fun ZoomBtn(icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
+    Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(RowBg)
+        .border(1.dp, LineCol, RoundedCornerShape(12.dp)).clickable { onClick() },
+        contentAlignment = Alignment.Center) {
+        Icon(icon, contentDescription = null, tint = TextDark, modifier = Modifier.size(22.dp))
     }
 }
 
