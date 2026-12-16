@@ -332,8 +332,8 @@ private fun HadithActions(h: QHadith, bookName: String, tint: Color, iconsOnly: 
                 border = if (isMarked) BorderStroke(1.dp, markColor) else null,
                 colors = if (isMarked) ButtonDefaults.outlinedButtonColors(containerColor = markColor, contentColor = Color.White)
                          else ButtonDefaults.outlinedButtonColors()) {
-                Icon(if (isMarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder, contentDescription = null,
-                    modifier = Modifier.size(16.dp))
+                // في الحالتين نفس وزن أيقونات «انسخ» و«شارك» (ممتلئة)، والفرق في النص والمعبّى فقط
+                Icon(Icons.Default.Bookmark, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp)); Text(if (isMarked) "موضعي" else "علّم", fontSize = 13.sp)
             }
         }
