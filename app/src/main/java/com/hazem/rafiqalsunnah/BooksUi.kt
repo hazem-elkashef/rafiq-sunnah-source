@@ -39,12 +39,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material.icons.filled.ZoomOut
 import androidx.compose.material.icons.filled.MoreVert
@@ -467,6 +469,7 @@ fun BookViewerScreen(st: AppState, bookId: Int, onBack: () -> Unit) {
     var fontIdx by remember { mutableIntStateOf(BookReadStyle.sizeIndex(ctx)) }
     var jumpDlg by remember { mutableStateOf(false) }
     var jumpText by remember { mutableStateOf("") }
+    var bmPage by remember(bookId) { mutableIntStateOf(bookmarkPage(ctx, bookId)) }
 
     if (book == null || !book.hasFile) {
         AppBar(book?.name ?: "قراءة", onBack = onBack)
@@ -489,8 +492,8 @@ fun BookViewerScreen(st: AppState, bookId: Int, onBack: () -> Unit) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (!isText) {
                         TextButton(onClick = { if (page < book.pages) { page += 1; resetZoom() } }, enabled = page < book.pages) {
-                            Text("التالي", fontSize = 15.sp, fontWeight = FontWeight.Bold)
                             Icon(Icons.Default.ChevronLeft, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Text("التالي", fontSize = 15.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                     Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
@@ -505,8 +508,8 @@ fun BookViewerScreen(st: AppState, bookId: Int, onBack: () -> Unit) {
                     }
                     if (!isText) {
                         TextButton(onClick = { if (page > 1) { page -= 1; resetZoom() } }, enabled = page > 1) {
-                            Icon(Icons.Default.ChevronRight, contentDescription = null, modifier = Modifier.size(18.dp))
                             Text("السابق", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                            Icon(Icons.Default.ChevronRight, contentDescription = null, modifier = Modifier.size(18.dp))
                         }
                     } else {
                         IconButton(onClick = {
@@ -532,11 +535,18 @@ fun BookViewerScreen(st: AppState, bookId: Int, onBack: () -> Unit) {
                             zoom = (zoom - 0.4f).coerceAtLeast(1f)
                             if (zoom <= 1f) { panX = 0f; panY = 0f }
                         }
-                        Text(if (zoom <= 1.001f) "بإصبعين: كبّر واسحب" else "تكبير " + num((zoom * 100).toInt()) + "٪",
-                            fontSize = 12.sp, color = SubText, textAlign = TextAlign.End,
-                            modifier = Modifier.weight(1f).padding(horizontal = 10.dp))
-                        if (zoom > 1.001f) TextButton(onClick = { resetZoom() }) {
-                            Text("إرجاع", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.weight(1f))
+                        // علم الموضع: بيحفظ رقم الصفحة الحالية للملف ده، ولكل ملف موضعه
+                        BarBtn(icon = Icons.Default.BookmarkBorder, label = "علم موضع", filled = false, enabled = true) {
+                            setBookmarkPage(ctx, bookId, page)
+                            bmPage = page
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        // الرجوع للموضع المحفوظ
+                        BarBtn(icon = Icons.Default.Restore,
+                            label = if (bmPage > 0) "موضعي ص " + num(bmPage) else "موضعي",
+                            filled = bmPage > 0, enabled = bmPage > 0) {
+                            if (bmPage > 0) { page = bmPage; resetZoom() }
                         }
                     }
                 }
@@ -634,6 +644,32 @@ fun BookViewerScreen(st: AppState, bookId: Int, onBack: () -> Unit) {
                 }) { Text("انتقال") }
             },
             dismissButton = { TextButton(onClick = { jumpDlg = false }) { Text("إلغاء") } })
+    }
+}
+
+/** موضع محفوظ لكل ملف: رقم الصفحة، في إعدادات الكتب نفسها. */
+private fun bookmarkPage(ctx: android.content.Context, bookId: Int): Int =
+    ctx.getSharedPreferences("rafiq_books", android.content.Context.MODE_PRIVATE).getInt("bm:" + bookId, 0)
+
+private fun setBookmarkPage(ctx: android.content.Context, bookId: Int, page: Int) {
+    ctx.getSharedPreferences("rafiq_books", android.content.Context.MODE_PRIVATE).edit()
+        .putInt("bm:" + bookId, page).apply()
+}
+
+/** زر نصّي في شريط التحكم: معبّى أخضر لما يكون فعّال، وإطار فاتح لما يكون معطّل. */
+@Composable
+private fun BarBtn(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String,
+                   filled: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    val pal = LocalPal.current
+    val bg = if (filled) pal.mem else RowBg
+    val fg = if (!enabled) Color(0xFFB0AAA0) else if (filled) Color.White else TextDark
+    Row(Modifier.clip(RoundedCornerShape(12.dp)).background(bg)
+        .border(1.dp, if (filled) pal.mem else LineCol, RoundedCornerShape(12.dp))
+        .clickable(enabled = enabled) { onClick() }
+        .padding(horizontal = 10.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(5.dp))
+        Text(label, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = fg)
     }
 }
 
