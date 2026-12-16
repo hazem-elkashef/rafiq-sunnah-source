@@ -8,6 +8,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -286,7 +287,9 @@ fun hadithShareText(h: QHadith, bookName: String): String {
 }
 
 @Composable
-private fun HadithActions(h: QHadith, bookName: String, tint: Color, iconsOnly: Boolean) {
+private fun HadithActions(h: QHadith, bookName: String, tint: Color, iconsOnly: Boolean,
+                           isMarked: Boolean = false, onMark: (() -> Unit)? = null,
+                           markColor: Color = tint) {
     val ctx = LocalContext.current
     val copy = {
         val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -313,6 +316,26 @@ private fun HadithActions(h: QHadith, bookName: String, tint: Color, iconsOnly: 
         OutlinedButton(onClick = { share() }, modifier = Modifier.height(36.dp), contentPadding = PaddingValues(horizontal = 12.dp)) {
             Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(4.dp)); Text("شارك", fontSize = 13.sp)
+        }
+    }
+    // علامة الموضع: جنب «انسخ» و«شارك» في نفس السطر، وممتلئة لما الحديث ده هو الموضع المحفوظ.
+    if (onMark != null) {
+        if (iconsOnly) {
+            IconButton(onClick = onMark, modifier = Modifier.size(36.dp)) {
+                Icon(if (isMarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
+                    contentDescription = "علّم موضعي على الحديث " + num(h.n),
+                    tint = if (isMarked) markColor else tint, modifier = Modifier.size(20.dp))
+            }
+        } else {
+            Spacer(Modifier.width(8.dp))
+            OutlinedButton(onClick = onMark, modifier = Modifier.height(36.dp), contentPadding = PaddingValues(horizontal = 12.dp),
+                border = if (isMarked) BorderStroke(1.dp, markColor) else null,
+                colors = if (isMarked) ButtonDefaults.outlinedButtonColors(containerColor = markColor, contentColor = Color.White)
+                         else ButtonDefaults.outlinedButtonColors()) {
+                Icon(if (isMarked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder, contentDescription = null,
+                    modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp)); Text(if (isMarked) "موضعي" else "علّم", fontSize = 13.sp)
+            }
         }
     }
 }
@@ -486,17 +509,6 @@ fun ReaderBody(st: AppState, bookV: Int, startHadith: Int, onJump: (Int) -> Unit
     val per = rp.perPage
     val pages = remember(pool, per) { pool.filter { it.n > 0 }.chunked(per) }
     var pageIdx by remember { mutableStateOf(startIdx / per.coerceAtLeast(1)) }
-    val current by remember(pageMode, pageIdx) {
-        derivedStateOf {
-            if (pageMode) pages.getOrNull(pageIdx)?.firstOrNull()?.n ?: 0
-            else {
-                // الموضع الحالي = أول عنصر ظاهر بالكامل، لا العنصر المقطوع من فوق
-                val info = listState.layoutInfo.visibleItemsInfo
-                val top = info.firstOrNull { it.offset >= 0 } ?: info.firstOrNull()
-                pool.getOrNull(top?.index ?: 0)?.n ?: 0
-            }
-        }
-    }
     var marked by remember { mutableStateOf(rp.mark(bookV)) }
     // الحديث الذي فُتح القارئ عليه يُعلَّم «هنا» في الصفحة أو في القائمة
     val focusHadith = startHadith
@@ -590,20 +602,6 @@ fun ReaderBody(st: AppState, bookV: Int, startHadith: Int, onJump: (Int) -> Unit
                 Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     // العلامة تتبع الوحدة: صفحة في وضع الصفحة، وحديث في وضع الحديث.
                     val markedIdx = idxOf[marked]
-                    Button(onClick = {
-                        if (current > 0) { rp.setMark(bookV, current); marked = current }
-                    }, modifier = Modifier.height(44.dp), colors = ButtonDefaults.buttonColors(containerColor = pal.mem)) {
-                        Icon(Icons.Default.Bookmark, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(5.dp))
-                        Text(
-                            when {
-                                marked <= 0 -> "علّم موضعي"
-                                pageMode && markedIdx != null -> "علّم موضعي · صفحة " + num(markedIdx / per + 1)
-                                else -> "علّم موضعي · الحديث " + num(marked)
-                            },
-                            fontSize = 13.sp, fontWeight = FontWeight.Bold
-                        )
-                    }
                     Spacer(Modifier.width(6.dp))
                     OutlinedButton(onClick = {
                         // إعادة بناء القارئ على موضع العلامة، في الوضعين، بدل تمرير قائمة قائمة.
@@ -662,16 +660,8 @@ fun ReaderBody(st: AppState, bookV: Int, startHadith: Int, onJump: (Int) -> Unit
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text("الحديث " + num(h.n), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = pal.mem)
                                 Spacer(Modifier.weight(1f))
-                                if (ActionsProto == 1) HadithActions(h, bookName, softC, true)
-                                IconButton(onClick = { rp.setMark(bookV, h.n); marked = h.n },
-                                    modifier = Modifier.size(34.dp)) {
-                                    Icon(
-                                        if (h.n == marked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
-                                        contentDescription = "علّم موضعي على الحديث " + num(h.n),
-                                        tint = if (h.n == marked) pal.mem else softC,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
+                                if (ActionsProto == 1) HadithActions(h, bookName, softC, true, h.n == marked,
+                                    onMark = { rp.setMark(bookV, h.n); marked = h.n }, markColor = pal.mem)
                                 if (h.n == marked) {
                                     Row(Modifier.background(pal.mem, RoundedCornerShape(20.dp))
                                         .padding(horizontal = 8.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -691,7 +681,8 @@ fun ReaderBody(st: AppState, bookV: Int, startHadith: Int, onJump: (Int) -> Unit
                             // سطر «الراوي:» اتشال من القراءة (اسم الراوي مذكور في أول المتن)،
                             // والبيانات زي ما هي — «من الراوي» بيعتمد على sf.
                             if (ActionsProto == 2) {
-                                Row(verticalAlignment = Alignment.CenterVertically) { HadithActions(h, bookName, softC, false) }
+                                Row(verticalAlignment = Alignment.CenterVertically) { HadithActions(h, bookName, softC, false, h.n == marked,
+                                    onMark = { rp.setMark(bookV, h.n); marked = h.n }, markColor = pal.mem) }
                                 Spacer(Modifier.height(12.dp))
                             }
                             Box(Modifier.fillMaxWidth().height(1.dp).background(if (paper == 2) Color(0xFF2E2822) else pal.line))
@@ -738,16 +729,8 @@ fun ReaderBody(st: AppState, bookV: Int, startHadith: Int, onJump: (Int) -> Unit
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("الحديث " + num(h.n), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = pal.mem)
                             Spacer(Modifier.weight(1f))
-                            if (ActionsProto == 1) HadithActions(h, bookName, softC, true)
-                            IconButton(onClick = { rp.setMark(bookV, h.n); marked = h.n },
-                                modifier = Modifier.size(34.dp)) {
-                                Icon(
-                                    if (h.n == marked) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
-                                    contentDescription = "علّم موضعي على الحديث " + num(h.n),
-                                    tint = if (h.n == marked) pal.mem else softC,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
+                            if (ActionsProto == 1) HadithActions(h, bookName, softC, true, h.n == marked,
+                                onMark = { rp.setMark(bookV, h.n); marked = h.n }, markColor = pal.mem)
                             if (h.n == marked) {
                                 Row(Modifier.background(pal.mem, RoundedCornerShape(20.dp))
                                     .padding(horizontal = 8.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -768,7 +751,8 @@ fun ReaderBody(st: AppState, bookV: Int, startHadith: Int, onJump: (Int) -> Unit
                         Spacer(Modifier.height(16.dp))
                         // سطر «الراوي:» اتشال من القراءة؛ البيانات و«من الراوي» ما اتلمسوش.
                         if (ActionsProto == 2) {
-                            Row(verticalAlignment = Alignment.CenterVertically) { HadithActions(h, bookName, softC, false) }
+                            Row(verticalAlignment = Alignment.CenterVertically) { HadithActions(h, bookName, softC, false, h.n == marked,
+                                    onMark = { rp.setMark(bookV, h.n); marked = h.n }, markColor = pal.mem) }
                             Spacer(Modifier.height(12.dp))
                         }
                         Box(Modifier.fillMaxWidth().height(1.dp).background(if (paper == 2) Color(0xFF2E2822) else pal.line))
