@@ -58,6 +58,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -1601,7 +1602,9 @@ fun EstimatorScreen(st: AppState, data: Map<Long, PageRec>, today: Long, onBack:
         Surface(color = CardBg, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(vertical = 6.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                    WheelPicker(1, 30, perDay) { perDay = it }
+                    // عجلة مصغّرة: ٣ صفوف ظاهرة فقط، والرقم المختار كبير جوه إطار الاختيار
+                    WheelPicker(1, 30, perDay, itemH = 38.dp, width = 80.dp, rows = 3,
+                        selSp = 29, otherSp = 17, fade = true) { perDay = it }
                     // الكلمة ملازقة للرقم المختار: «١٠ حديث في يوم» في سطر واحد
                     Column(Modifier.padding(horizontal = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(unitWord, fontSize = 14.sp, color = SubText)
@@ -1646,11 +1649,11 @@ fun EstimatorScreen(st: AppState, data: Map<Long, PageRec>, today: Long, onBack:
                 }
             }
         }
-        Box(Modifier.fillMaxWidth().padding(vertical = 14.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.size(260.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(169.dp), contentAlignment = Alignment.Center) {
                     Canvas(Modifier.fillMaxSize()) {
-                        val sw = 24.dp.toPx()
+                        val sw = 19.dp.toPx()
                         val d = size.minDimension - sw
                         val tl = Offset((size.width - d) / 2f, (size.height - d) / 2f)
                         val sz = Size(d, d)
@@ -1660,21 +1663,21 @@ fun EstimatorScreen(st: AppState, data: Map<Long, PageRec>, today: Long, onBack:
                             topLeft = tl, size = sz, style = Stroke(width = sw, cap = androidx.compose.ui.graphics.StrokeCap.Round))
                     }
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("${num(pct)} %", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = pal.mem)
-                        Text("محفوظ", fontSize = 14.sp, color = SubText)
+                        Text("${num(pct)} %", fontSize = 32.sp, fontWeight = FontWeight.Bold, color = pal.mem)
+                        Text("محفوظ", fontSize = 12.sp, color = SubText)
                     }
                 }
-                Spacer(Modifier.height(14.dp))
-                Text("تاريخ الختم المتوقع", fontSize = 14.sp, color = SubText)
-                Text(fmtDate(endDate), fontSize = 24.sp, fontWeight = FontWeight.Bold, color = pal.mem)
-                Text(arCount(days, "يوم واحد", "يومان", "أيام", "يومًا") + " · " + arUnit(remaining, unit) + " متبقية", fontSize = 14.sp, color = TextDark)
-                Text("بمعدل " + arUnit(perDay, unit) + " في " + unit, fontSize = 14.sp, color = SubText)
+                Spacer(Modifier.height(10.dp))
+                Text("تاريخ الختم المتوقع", fontSize = 13.sp, color = SubText)
+                Text(fmtDate(endDate), fontSize = 23.sp, fontWeight = FontWeight.Bold, color = pal.mem)
+                Text(arCount(days, "يوم واحد", "يومان", "أيام", "يومًا") + " · " + arUnit(remaining, unit) + " متبقية", fontSize = 13.sp, color = TextDark)
+                Text("بمعدل " + arUnit(perDay, unit) + " في " + unit, fontSize = 13.sp, color = SubText)
                 if (Books.totalPages(ctxE) > 0) {
                     Text("منها " + arUnit(Books.totalPages(ctxE), "page") + " في مجلداتك", fontSize = 13.sp, color = SubText)
                 }
             }
         }
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(8.dp))
     }
     if (scopeDlg) {
         ScopeDialog(
@@ -1691,8 +1694,10 @@ fun EstimatorScreen(st: AppState, data: Map<Long, PageRec>, today: Long, onBack:
 // ---------- settings ----------
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-fun WheelPicker(min: Int, max: Int, initial: Int, onChange: (Int) -> Unit) {
-    val itemH = 40.dp
+fun WheelPicker(min: Int, max: Int, initial: Int,
+                itemH: Dp = 40.dp, width: Dp = 150.dp, rows: Int = 5,
+                selSp: Int = 26, otherSp: Int = 18, fade: Boolean = false,
+                onChange: (Int) -> Unit) {
     val list = remember(min, max) { (min..max).toList() }
     val state = rememberLazyListState(initialFirstVisibleItemIndex = (initial - min).coerceIn(0, (max - min).coerceAtLeast(0)))
     val centered by remember {
@@ -1703,20 +1708,28 @@ fun WheelPicker(min: Int, max: Int, initial: Int, onChange: (Int) -> Unit) {
         }
     }
     LaunchedEffect(centered) { if (list.isNotEmpty()) onChange(list[centered.coerceIn(0, list.size - 1)]) }
-    Box(Modifier.height(itemH * 5).width(150.dp), contentAlignment = Alignment.Center) {
+    val pad = itemH * ((rows - 1) / 2)
+    Box(Modifier.height(itemH * rows).width(width), contentAlignment = Alignment.Center) {
         LazyColumn(state = state, modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(vertical = itemH * 2),
+            contentPadding = PaddingValues(vertical = pad),
             flingBehavior = rememberSnapFlingBehavior(state)) {
             items(count = list.size) { i ->
                 val sel = i == centered
                 Box(Modifier.height(itemH).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    Text(num(list[i]), fontSize = if (sel) 26.sp else 18.sp,
+                    Text(num(list[i]), fontSize = (if (sel) selSp else otherSp).sp,
                         fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
-                        color = if (sel) TextDark else SubText)
+                        color = if (sel) TextDark else Color(0xFF6B655C))
                 }
             }
         }
-        Box(Modifier.fillMaxWidth().height(itemH).border(1.dp, SubText, RoundedCornerShape(6.dp)))
+        // تلاشٍ أعلى وأسفل حتى تبدو عجلة تُلفّ لا قائمة مقصوصة
+        if (fade) {
+            Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(itemH * 0.55f)
+                .background(Brush.verticalGradient(listOf(CardBg, CardBg.copy(alpha = 0f)))))
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(itemH * 0.55f)
+                .background(Brush.verticalGradient(listOf(CardBg.copy(alpha = 0f), CardBg))))
+        }
+        Box(Modifier.fillMaxWidth().height(itemH).border(1.dp, Color(0xFF6E6A62), RoundedCornerShape(8.dp)))
     }
 }
 
