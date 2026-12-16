@@ -329,7 +329,7 @@ private fun HadithActions(h: QHadith, bookName: String, tint: Color, iconsOnly: 
         } else {
             Spacer(Modifier.width(8.dp))
             OutlinedButton(onClick = onMark, modifier = Modifier.height(36.dp), contentPadding = PaddingValues(horizontal = 12.dp),
-                border = if (isMarked) BorderStroke(1.dp, markColor) else null,
+                border = if (isMarked) BorderStroke(1.dp, markColor) else ButtonDefaults.outlinedButtonBorder,
                 colors = if (isMarked) ButtonDefaults.outlinedButtonColors(containerColor = markColor, contentColor = Color.White)
                          else ButtonDefaults.outlinedButtonColors()) {
                 // في الحالتين نفس وزن أيقونات «انسخ» و«شارك» (ممتلئة)، والفرق في النص والمعبّى فقط
