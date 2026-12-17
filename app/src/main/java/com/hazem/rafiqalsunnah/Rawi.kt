@@ -401,8 +401,8 @@ fun RawiVolumesScreen(st: AppState, onBack: () -> Unit) {
         RawiBigAction(
             title = "الإجابات الخاطئة",
             sub = if (wrongPool.isEmpty()) {
-                if (answeredAny > 0) "مفيش أخطاء محفوظة · مسجّل " + arUnit(answeredAny, "hadith") + " في الجهاز"
-                else "مفيش أخطاء محفوظة — لو أخطأت في حديث هيظهر هنا"
+                if (answeredAny > 0) "لا توجد أخطاء محفوظة · المسجَّل " + arUnit(answeredAny, "hadith") + " في الجهاز"
+                else "لا توجد أخطاء محفوظة — إذا أخطأت في حديث فسيظهر هنا"
             } else arUnit(wrongPool.size, "hadith") + " أخطأت في راويها · أعد الاختبار عليها",
             color = pal.miss, icon = Icons.Default.Refresh, enabled = wrongPool.isNotEmpty()
         ) {
@@ -889,7 +889,7 @@ fun RawiScoreCard(st: AppState) {
                 Text("لم تُختبر بعد — اختبر نفسك في الرواة", fontSize = 13.sp, color = SubText, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
             } else {
                 if (lastA in 1..9) {
-                    Text("جاوبت " + num(lastA) + " — كمّل ١٠ عشان تشوف نسبتك", fontSize = 13.sp,
+                    Text("أجبت " + num(lastA) + " — أكمل ١٠ لترى نسبتك", fontSize = 13.sp,
                         fontWeight = FontWeight.Bold, color = TextDark)
                     Text("الإجمالي من الأول: " + num(correct) + " من " + num(answered), fontSize = 12.sp, color = SubText,
                         modifier = Modifier.padding(top = 2.dp))

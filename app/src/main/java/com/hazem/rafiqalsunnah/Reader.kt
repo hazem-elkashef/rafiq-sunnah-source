@@ -128,7 +128,7 @@ fun LibraryScreen(st: AppState, onBack: () -> Unit, onOpen: (Int) -> Unit) {
         if (uri != null && importVol > 0) {
             val v = importVol
             scope.launch2 {
-                msg = if (Library.importFrom(ctx, v, uri)) "تم استيراد المجلد ${num(v)}" else "تعذّر فتح الملف، تأكد أنه PDF سليم"
+                msg = if (Library.importFrom(ctx, v, uri)) "تم استيراد المجلد ${num(v)}" else "تعذّر فتح الملف، تأكّد من أنه PDF سليم"
                 st.bump()
             }
         }
@@ -166,7 +166,7 @@ fun LibraryScreen(st: AppState, onBack: () -> Unit, onOpen: (Int) -> Unit) {
                     Column(Modifier.weight(1f)) {
                         Text(v.title, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = TextDark)
                         Text(
-                            if (!ready) "لم يُستورد بعد — اضغط واختر ملف PDF هذا المجلد من هاتفك"
+                            if (!ready) "لم يُستورد بعد — اضغط واختر ملف PDF لهذا المجلد من هاتفك"
                             else buildString {
                                 if (lp > 0) append("وصلت إلى صفحة ${pageLabel(v.num, lp)}") else append("لم تبدأ القراءة")
                                 if (bms > 0) append(" • ${num(bms)} علامة")

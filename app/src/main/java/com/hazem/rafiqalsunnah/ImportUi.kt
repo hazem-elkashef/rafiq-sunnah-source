@@ -76,7 +76,7 @@ fun ImportDialog(st: AppState, onClose: () -> Unit) {
                     msg = if (VolStore.saveWord(ctx, r.file))
                         "تم استيراد المجلد " + r.file.vol + " — " + r.file.count + " حديثًا · " +
                             Seed.volume(r.file.vol).pages + " صفحة"
-                    else "مش عارف أحفظ الملف على الجهاز"
+                    else "تعذّر حفظ الملف على الجهاز"
                     tick++
                 }
                 is ImportResult.Bad -> msg = r.why
@@ -93,8 +93,8 @@ fun ImportDialog(st: AppState, onClose: () -> Unit) {
         if (uri != null && vol in 1..12) {
             val nm = displayName(ctx, uri)
             msg = if (VolStore.savePdf(ctx, vol, uri))
-                "اتحفظ ملف PDF للمجلد " + num(vol) + (if (nm.isNullOrBlank()) "" else " · " + nm)
-            else "مش عارف أحفظ الملف للمجلد " + num(vol)
+                "حُفظ ملف PDF للمجلد " + num(vol) + (if (nm.isNullOrBlank()) "" else " · " + nm)
+            else "تعذّر حفظ الملف للمجلد " + num(vol)
             tick++
         }
     }
@@ -107,8 +107,8 @@ fun ImportDialog(st: AppState, onClose: () -> Unit) {
         title = { Text("تحميل الملفات", fontFamily = LocalKufi.current) },
         text = {
             Column(Modifier.heightIn(max = 430.dp).verticalScroll(rememberScrollState())) {
-                Text("استورد ملفات المجلدات الموقّعة. أي ملف متعدَّل أو من غير توقيع رفيق بيترفض كله. " +
-                    "وكل صفحة لازم يكون آخرها سطر علامة [[صفحة رقم]]، وعدد الصفحات لازم يطابق المجلد.",
+                Text("استورد ملفات المجلدات الموقّعة. أي ملف معدَّل أو بلا توقيع رفيق يُرفض كاملًا. " +
+                    "ويجب أن ينتهي كل صفحة بسطر علامة [[صفحة رقم]]، وأن يطابق عدد الصفحات عدد صفحات المجلد.",
                     fontSize = 14.sp, fontFamily = LocalKufi.current, color = SubText)
                 Spacer(Modifier.height(14.dp))
                 Button(onClick = {
@@ -122,7 +122,7 @@ fun ImportDialog(st: AppState, onClose: () -> Unit) {
                 Text("ملفات PDF — كل مجلد على حدة", fontSize = 16.sp, fontFamily = LocalKufi.current,
                     fontWeight = FontWeight.Bold, color = pal.text)
                 Spacer(Modifier.height(4.dp))
-                Text("دوس «رفع» جانب المجلد اللي عايزه. اسم الملف مش مهم، المجلد بيتحدد بالخانة.",
+                Text("اضغط «رفع» بجانب المجلد المطلوب. اسم الملف لا يهم، فالمجلد يُحدَّد بالخانة.",
                     fontSize = 13.sp, fontFamily = LocalKufi.current, color = SubText)
                 Spacer(Modifier.height(6.dp))
                 for (v in 1..12) {
@@ -130,7 +130,7 @@ fun ImportDialog(st: AppState, onClose: () -> Unit) {
                     Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("المجلد " + num(v), fontSize = 15.sp, fontFamily = LocalKufi.current,
                             color = pal.text, modifier = Modifier.weight(1f))
-                        Text(if (has) "مرفوع ✓" else "لسه —", fontSize = 13.sp, fontFamily = LocalKufi.current,
+                        Text(if (has) "مرفوع ✓" else "لم يُرفع بعد", fontSize = 13.sp, fontFamily = LocalKufi.current,
                             color = if (has) pal.mem else SubText, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.height(0.dp))
                         OutlinedButton(onClick = { pendingVol = v; pdfPicker.launch(arrayOf("application/pdf")) },
@@ -148,7 +148,7 @@ fun ImportDialog(st: AppState, onClose: () -> Unit) {
                 Text("المجلدات على الجهاز", fontSize = 16.sp, fontFamily = LocalKufi.current, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(6.dp))
                 if (vols.isEmpty()) {
-                    Text("مافيش مجلدات لسه.", fontSize = 14.sp, fontFamily = LocalKufi.current, color = SubText)
+                    Text("لا توجد مجلدات بعد.", fontSize = 14.sp, fontFamily = LocalKufi.current, color = SubText)
                 } else {
                     for (v in vols) {
                         Row(Modifier.fillMaxWidth()
@@ -193,13 +193,13 @@ fun WelcomeCard(onClose: () -> Unit, modifier: Modifier = Modifier) {
     Surface(color = pal.card, shape = RoundedCornerShape(22.dp), shadowElevation = 10.dp,
         modifier = modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
         Column(Modifier.padding(horizontal = 20.dp, vertical = 22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("أهلًا بيك في رفيق حفظ السُّنَّة", fontSize = 21.sp, fontWeight = FontWeight.Bold,
+            Text("أهلًا بك في رفيق حفظ السُّنَّة", fontSize = 21.sp, fontWeight = FontWeight.Bold,
                 fontFamily = LocalKufi.current, color = pal.text, textAlign = TextAlign.Center)
             Spacer(Modifier.height(14.dp))
-            Text("لو عندك كتاب أو ملف عايز تحفظه، استورده من «مجلداتي» ← «استيراد ملف من الجهاز».",
+            Text("إن كان لديك كتاب أو ملف تريد حفظه، فاستورده من «مجلداتي» ← «استيراد ملف من الجهاز».",
                 fontSize = 16.sp, fontFamily = LocalKufi.current, color = pal.text, textAlign = TextAlign.Center, lineHeight = 27.sp)
             Spacer(Modifier.height(10.dp))
-            Text("ولو احتجت مساعدة، كلّمنا على واتساب أو ابعتلنا ميل.", fontSize = 15.sp,
+            Text("وإن احتجت مساعدة، فراسلنا على واتساب أو أرسل لنا بريدًا إلكترونيًا.", fontSize = 15.sp,
                 fontFamily = LocalKufi.current, color = SubText, textAlign = TextAlign.Center, lineHeight = 24.sp)
             Spacer(Modifier.height(20.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(22.dp)) {

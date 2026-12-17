@@ -127,9 +127,9 @@ object RafiqImport {
                 }
             }
         } catch (ex: Exception) {
-            return ImportResult.Bad("مش عارف أقرا الملف")
+            return ImportResult.Bad("تعذّرت قراءة الملف")
         }
-        val doc = docXml ?: return ImportResult.Bad("مش ملف وورد")
+        val doc = docXml ?: return ImportResult.Bad("ليس ملف وورد")
         val man = manifest ?: return ImportResult.Bad("الملف غير صالح")
 
         val attrs = HashMap<String, String>()
@@ -157,11 +157,11 @@ object RafiqImport {
 
         val want = EXPECTED[vol]
         if (want != null) {
-            if (count != want) return ImportResult.Bad("عدد الأحاديث مش مطابق للمجلد " + vol)
+            if (count != want) return ImportResult.Bad("عدد الأحاديث غير مطابق للمجلد " + vol)
             val first = nums.substringBefore('-').toIntOrNull()
             val last = nums.substringAfter('-').toIntOrNull()
             if (first == null || last == null || first + count - 1 != last) {
-                return ImportResult.Bad("مدى الأرقام مش مطابق للمجلد " + vol)
+                return ImportResult.Bad("مدى الأرقام غير مطابق للمجلد " + vol)
             }
         }
         // علامات الصفحات الصريحة: مفيش تقدير بالطول خالص. الملف لازم يعلن كل صفحة،
@@ -169,15 +169,15 @@ object RafiqImport {
         val marks = pageMarkers(String(doc, Charsets.UTF_8))
         val volPages = Seed.volume(vol).pages
         if (marks.isEmpty()) {
-            return ImportResult.Bad("الملف مفيهوش علامات صفحات. كل صفحة لازم يكون آخرها سطر [[صفحة رقم]].")
+            return ImportResult.Bad("الملف لا يحتوي على علامات صفحات. ويجب أن ينتهي كل صفحة بسطر [[صفحة رقم]].")
         }
         if (marks.size != volPages) {
-            return ImportResult.Bad("عدد صفحات الملف " + marks.size + " مش مطابق لعدد صفحات المجلد " +
+            return ImportResult.Bad("عدد صفحات الملف " + marks.size + " غير مطابق لعدد صفحات المجلد " +
                 vol + " (" + volPages + " صفحة)")
         }
         for (i in marks.indices) {
             if (marks[i] != i + 1) {
-                return ImportResult.Bad("ترقيم الصفحات في الملف مش متسلسل: المتوقع صفحة " + (i + 1) +
+                return ImportResult.Bad("ترقيم الصفحات في الملف غير متسلسل: المتوقع صفحة " + (i + 1) +
                     " والموجود " + marks[i])
             }
         }

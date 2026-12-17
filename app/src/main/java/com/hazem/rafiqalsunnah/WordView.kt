@@ -160,7 +160,7 @@ fun WordViewDialog(vol: Int, onClose: () -> Unit) {
                         .padding((WordStyle.sizes[sizeIdx] * 0.8f).dp)
                 ) {
                     if (text.isNullOrBlank()) {
-                        Text("مافيش ملف وورد محفوظ للمجلد ده.",
+                        Text("لا يوجد ملف وورد محفوظ لهذا المجلد.",
                             fontSize = 15.sp, fontFamily = LocalKufi.current, color = pal.sub)
                     } else {
                         Text(

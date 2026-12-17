@@ -450,7 +450,7 @@ class AppState(val store: Store) {
     }
 }
 
-enum class Scr { Home, Track, Mid, Library, Reader, Grid, Volume, Schedule, Estimator, Settings, List, Rawi, RawiQuiz, RawiHadith, Files, Books, BookPages, BookViewer, BookRead, BookRecord, RawiBabs, ReadPick, Privacy }
+enum class Scr { Home, Track, Mid, Library, Reader, Grid, Volume, Schedule, Estimator, Settings, List, Rawi, RawiQuiz, RawiHadith, Files, Books, BookPages, BookViewer, BookRead, BookRecord, RawiBabs, ReadPick, Privacy, HowTo }
 
 // ---------- actions ----------
 fun memorize(st: AppState, vol: Int, pages: List<Int>, iv: Int? = null) {
@@ -640,6 +640,7 @@ fun Root() {
                                 DrawerItem(Icons.Default.DateRange, "جدول المراجعة", SubText) { st.goRoot(Scr.Schedule); scope.launch { drawerState.close() } }
                                 DrawerItem(Icons.Default.CalendarMonth, "تقدير تاريخ الختم", tint(Color(0xFFC62828))) { st.goRoot(Scr.Estimator); scope.launch { drawerState.close() } }
                                 DrawerItem(Icons.Default.Settings, "الإعدادات", tint(Color(0xFF6D4C41))) { st.goRoot(Scr.Settings); scope.launch { drawerState.close() } }
+                                DrawerItem(Icons.Default.HelpOutline, HowTo.TITLE, tint(Teal)) { st.goRoot(Scr.HowTo); scope.launch { drawerState.close() } }
                                 DrawerItem(Icons.Default.Update, "التحقق من التحديثات", tint(Color(0xFF2E7D32))) {
                                     scope.launch { drawerState.close() }
                                     if (BuildConfig.SELF_UPDATE) {
@@ -648,8 +649,8 @@ fun Root() {
                                         scope.launch {
                                             val latest = Updater.latestCode(ctx)
                                             updMsg = when {
-                                                latest == null -> "مش قادر أوصل لسيرفر التحديثات — اتأكد من الاتصال وجرّب تاني."
-                                                latest > Updater.currentCode(ctx) -> "فيه إصدار جديد — هيفتحلك نافذة التحديث"
+                                                latest == null -> "تعذّر الاتصال بخادم التحديثات — تحقّق من الاتصال وأعد المحاولة."
+                                                latest > Updater.currentCode(ctx) -> "يوجد إصدار جديد — ستُفتح نافذة التحديث"
                                                 else -> "أنت على أحدث إصدار"
                                             }
                                             if (latest != null && latest > Updater.currentCode(ctx)) showUpd = true
@@ -708,6 +709,7 @@ fun Root() {
                             Scr.List -> StateListScreen(st, data, today, st.listMode, { st.back() })
                             Scr.Estimator -> EstimatorScreen(st, data, today, { st.back() })
                             Scr.Settings -> SettingsScreen(st, { st.back() })
+                            Scr.HowTo -> HowToScreen(st, { st.back() })
                             Scr.Privacy -> PrivacyScreen({ st.back() })
                         }
                     }
@@ -716,7 +718,7 @@ fun Root() {
                         AlertDialog(
                             onDismissRequest = { updDlg = false },
                             title = { Text("التحقق من التحديثات") },
-                            text = { Text(updMsg ?: "بيتحقق…", fontSize = 15.sp, color = TextDark) },
+                            text = { Text(updMsg ?: "جارٍ التحقق…", fontSize = 15.sp, color = TextDark) },
                             confirmButton = { TextButton(onClick = { updDlg = false }) { Text("إغلاق") } }
                         )
                     }
@@ -903,7 +905,7 @@ fun HomeScreen(st: AppState, data: Map<Long, PageRec>, today: Long, onMenu: () -
                     fontSize = 15.sp, fontWeight = FontWeight.Bold, color = if (dues.isEmpty()) TextDark else pal.miss)
                 sortedDues.take(3).forEach { d ->
                     val isLate = dayStart(d.at) < today
-                    Text((if (isLate) "⚠ " else "") + d.name + " · " + d.sub + " · " + fmtDate(d.at),
+                    Text((if (isLate) "⚠ " else "") + d.name + " — " + d.sub + " — " + fmtDate(d.at),
                         fontSize = 14.sp, color = pal.miss, modifier = Modifier.padding(top = 4.dp))
                 }
             }
@@ -912,7 +914,7 @@ fun HomeScreen(st: AppState, data: Map<Long, PageRec>, today: Long, onMenu: () -
             Column(Modifier.padding(12.dp)) {
                 Text("المراجعة القادمة: " + when {
                         nextDue != Long.MAX_VALUE -> fmtDate(nextDue)
-                        late > 0 -> "مفيش مراجعة قادمة — عندك " + num(late) + " متأخرة"
+                        late > 0 -> "لا توجد مراجعة قادمة — لديك " + num(late) + " متأخرة"
                         else -> "لا توجد مراجعات مجدولة"
                     },
                     fontSize = 15.sp, fontWeight = FontWeight.Bold, color = if (nextDue == Long.MAX_VALUE) TextDark else pal.miss)
@@ -947,7 +949,9 @@ fun LegendDot(color: Color, label: String) {
 fun Donut(green: Int, red: Int, grey: Int, pal: Pal, total: Int, dia: Int = 280, stroke: Int = 44) {
     val sum = (green + red + grey).coerceAtLeast(1)
     // نسبة المحفوظ = الأخضر + الأحمر (اللي يحتاج مراجعة محفوظ برضه)، مطابقة للكسر والقائمة
-    val pctMem = (green + red) * 100 / sum
+    val pctTenths = kotlin.math.round((green + red) * 1000.0 / sum).toInt()   // النسبة بعُشر واحد
+    val pctTxt = if (pctTenths % 10 == 0) num(pctTenths / 10)
+                 else num(pctTenths / 10) + "\u066B" + num(pctTenths % 10)
     Box(Modifier.size(dia.dp), contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
             val sw = stroke.dp.toPx()
@@ -964,10 +968,15 @@ fun Donut(green: Int, red: Int, grey: Int, pal: Pal, total: Int, dia: Int = 280,
             }
         }
         // النسبة تتوسّط الدونات هندسيًا، والمجموع يُرسم تحتها بإزاحة مطلقة فلا يزحزحها.
-        Text("${num(pctMem)} %", fontSize = if (dia <= 200) 22.sp else 30.sp, fontWeight = FontWeight.Bold, color = pal.mem)
-        Text("\u202A" + num(green + red) + " / " + num(total) + "\u202C",
-            fontSize = if (dia <= 200) 11.sp else 13.sp, color = SubText,
-            modifier = Modifier.align(Alignment.Center).offset(y = if (dia <= 200) 18.dp else 25.dp))
+        Text(pctTxt + "\u066A", fontSize = if (dia <= 200) 22.sp else 30.sp, fontWeight = FontWeight.Bold, color = pal.mem)
+        // الكسر يُرسم كصفّ من ثلاثة نصوص باتجاه LTR صريح، فلا يقلبه محرك الاتجاه في العربية
+        // الكسر بالترتيب العربي: الصغير (المحفوظ + المراجعة) على اليمين، ثم «/»، ثم الإجمالي على الشمال
+        Row(modifier = Modifier.align(Alignment.Center).offset(y = if (dia <= 200) 18.dp else 25.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text(num(green + red), fontSize = if (dia <= 200) 11.sp else 13.sp, color = SubText)
+            Text(" / ", fontSize = if (dia <= 200) 11.sp else 13.sp, color = SubText)
+            Text(num(total), fontSize = if (dia <= 200) 11.sp else 13.sp, color = SubText)
+        }
     }
 }
 
@@ -1146,8 +1155,8 @@ fun PickerScreen(st: AppState, data: Map<Long, PageRec>, today: Long, onBack: ()
         if (books.isEmpty()) {
             Surface(color = CardBg, shape = RoundedCornerShape(10.dp), shadowElevation = 1.dp, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("مفيش مجلدات من عندك لسه", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = TextDark)
-                    Text("الكتب الثلاثة فوق شغالة من غير ما تضيف حاجة. لو عندك ملف، اضغط «إضافة مجلد».",
+                    Text("لا توجد مجلدات مضافة بعد", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = TextDark)
+                    Text("الكتب الثلاثة متاحة دون إضافة شيء. إن كان لديك ملف، فاضغط «إضافة مجلد».",
                         fontSize = 13.sp, color = SubText, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
                     Spacer(Modifier.height(10.dp))
                     Button(onClick = { st.addBook = true; st.go(Scr.Books) },
@@ -1480,7 +1489,7 @@ fun ScheduleScreen(st: AppState, data: Map<Long, PageRec>, today: Long, onBack: 
     AppBar("جدول المراجعة", onBack = onBack, icon = Icons.Default.DateRange)
     Column(Modifier.fillMaxSize()) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), horizontalArrangement = Arrangement.Center) {
-        listOf("اليوم", "بكرة", "هذا الأسبوع", "الكل").forEachIndexed { i, label ->
+        listOf("اليوم", "غدًا", "هذا الأسبوع", "الكل").forEachIndexed { i, label ->
             val sel = tab == i
             Box(Modifier.padding(horizontal = 3.dp).clip(RoundedCornerShape(14.dp))
                 .background(if (sel) pal.miss else RowBg)
@@ -1586,7 +1595,7 @@ fun EstimatorScreen(st: AppState, data: Map<Long, PageRec>, today: Long, onBack:
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("أضف مجلدًا أولًا", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = TextDark)
                 Spacer(Modifier.height(6.dp))
-                Text("تقدير تاريخ الختم بيحتاج صفحات أو أحاديث تسجّلها الأول.", fontSize = 14.sp, color = SubText, textAlign = TextAlign.Center)
+                Text("يحتاج تقدير تاريخ الختم إلى تسجيل صفحات أو أحاديث أولًا.", fontSize = 14.sp, color = SubText, textAlign = TextAlign.Center)
             }
         }
         return
@@ -1601,6 +1610,9 @@ fun EstimatorScreen(st: AppState, data: Map<Long, PageRec>, today: Long, onBack:
     val endDate = today + days * 86400000L
     val unitWord = if (bookUnit == "page") "صفحة" else "حديث"
     val pct = if (total == 0) 0 else memorized * 100 / total
+    val pctTenthsEst = if (total == 0) 0 else kotlin.math.round(memorized * 1000.0 / total).toInt()
+    val pctTxtEst = if (pctTenthsEst % 10 == 0) num(pctTenthsEst / 10)
+                    else num(pctTenthsEst / 10) + "\u066B" + num(pctTenthsEst % 10)
     AppBar("تقدير تاريخ الختم", onBack = onBack)
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Surface(color = CardBg, modifier = Modifier.fillMaxWidth()) {
@@ -1667,7 +1679,7 @@ fun EstimatorScreen(st: AppState, data: Map<Long, PageRec>, today: Long, onBack:
                             topLeft = tl, size = sz, style = Stroke(width = sw, cap = androidx.compose.ui.graphics.StrokeCap.Round))
                     }
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("${num(pct)} %", fontSize = 32.sp, fontWeight = FontWeight.Bold, color = pal.mem)
+                        Text(pctTxtEst + "\u066A", fontSize = 32.sp, fontWeight = FontWeight.Bold, color = pal.mem)
                         Text("محفوظ", fontSize = 12.sp, color = SubText)
                     }
                 }
@@ -1783,7 +1795,7 @@ fun IntervalDialog(current: Int?, dflt: Int, onPick: (Int?) -> Unit, onDismiss: 
                 Text(ivLabel(v), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = pal.miss)
                 if (v == 0) {
                     Spacer(Modifier.height(4.dp))
-                    Text("لا مراجعة قادمة لهذا العنصر، يبقى محفوظًا ولا يدخل الجدول", fontSize = 12.sp, color = SubText, textAlign = TextAlign.Center)
+                    Text("لا مراجعة قادمة لهذا العنصر، فيبقى محفوظًا ولا يدخل الجدول", fontSize = 12.sp, color = SubText, textAlign = TextAlign.Center)
                 }
                 if (current != null) {
                     Spacer(Modifier.height(8.dp))
@@ -1814,7 +1826,7 @@ fun FilesScreen(st: AppState, onBack: () -> Unit) {
             if (text == null) msg = "تعذّر قراءة الملف"
             else {
                 val n = runCatching { Backup.importJson(st.store, text) }.getOrDefault(-1)
-                msg = if (n < 0) "الملف مش نسخة احتياطية صحيحة" else "تم استيراد " + arCount(n, "سجل واحد", "سجلين", "سجلات", "سجلًا")
+                msg = if (n < 0) "الملف ليس نسخة احتياطية صالحة" else "تم استيراد " + arCount(n, "سجل واحد", "سجلين", "سجلات", "سجلًا")
                 if (n >= 0) st.bump()
             }
         }
@@ -1828,7 +1840,7 @@ fun FilesScreen(st: AppState, onBack: () -> Unit) {
             st.store.backupTree = uri.toString()
             st.store.backupTreeName = Backup.treeName(ctx, uri)
             treeLabel = Backup.folderLabel(ctx, st.store)
-            msg = if (ok) "مكان النسخ الآن: " + treeLabel else "اتغيّر المكان، لكن النظام ما دِش صلاحية دائمة للمجلد"
+            msg = if (ok) "مكان النسخ الآن: " + treeLabel else "تغيّر المكان، لكن النظام لم يمنح صلاحية دائمة للمجلد"
             st.bump()
         }
     }
@@ -1859,7 +1871,7 @@ fun FilesScreen(st: AppState, onBack: () -> Unit) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.Folder, contentDescription = null, tint = tint(Color(0xFF00695C)), modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("مكان الفولدر الحالي:", fontSize = 14.sp, fontFamily = kufi, color = SubText)
+                    Text("مكان المجلد الحالي:", fontSize = 14.sp, fontFamily = kufi, color = SubText)
                     Spacer(Modifier.width(6.dp))
                     Text(treeLabel, fontSize = 13.sp, fontFamily = kufi, fontWeight = FontWeight.Bold, color = TextDark, modifier = Modifier.weight(1f))
                 }
@@ -1868,7 +1880,7 @@ fun FilesScreen(st: AppState, onBack: () -> Unit) {
                     modifier = Modifier.fillMaxWidth().height(48.dp), shape = RoundedCornerShape(10.dp)) {
                     Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("تغيير مكان الفولدر", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    Text("تغيير مكان المجلد", fontSize = 15.sp, fontWeight = FontWeight.Bold)
                 }
                 Spacer(Modifier.height(10.dp))
                 Row(Modifier.fillMaxWidth()) {
@@ -1879,12 +1891,12 @@ fun FilesScreen(st: AppState, onBack: () -> Unit) {
                                 val n = withContext(Dispatchers.IO) { Backup.save(ctx, st.store) }
                                 if (n != null) st.store.lastBackupDay = Backup.day(System.currentTimeMillis())
                                 busy = false
-                                msg = if (n != null) "اتعملت نسخة: " + n else "تعذّر إنشاء النسخة"
+                                msg = if (n != null) "تم إنشاء نسخة: " + n else "تعذّر إنشاء النسخة"
                                 st.bump()
                             }
                         }
                     }, enabled = !busy, modifier = Modifier.weight(1f).height(48.dp), shape = RoundedCornerShape(10.dp)) {
-                        Text(if (busy) "بتتعمل…" else "نسخ احتياطي", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        Text(if (busy) "جارٍ الإنشاء…" else "نسخ احتياطي", fontSize = 15.sp, fontWeight = FontWeight.Bold)
                     }
                     Spacer(Modifier.width(10.dp))
                     OutlinedButton(onClick = {
@@ -1956,9 +1968,9 @@ fun SettingsScreenBody(st: AppState, onBack: () -> Unit) {
         SettingRow("مدة المراجعة", ivLabel(st.store.defaultInterval), onClick = { ivDlg = true }, icon = Icons.Default.DateRange, iconTint = tint(Color(0xFF1565C0)))
         val ownBooksNow = remember(st.tick) { st.store.hasOwnBooks() }
         SettingRow("وحدة الحفظ",
-            if (ownBooksNow) "الصفحة · تلقائي (عندك كتب مضافة)" else (if (st.store.unit == "page") "الصفحة" else "الحديث"),
+            if (ownBooksNow) "الصفحة · تلقائي (لديك كتب مضافة)" else (if (st.store.unit == "page") "الصفحة" else "الحديث"),
             onClick = { if (!ownBooksNow) unitDlg = true }, icon = Icons.Default.MenuBook, iconTint = tint(Color(0xFF00695C)))
-        if (ownBooksNow) Text("عندك كتب مضافة بنفسك، فالتطبيق بيحسب بالصفحة تلقائيًا في كل الشاشات (الرئيسية، الجدول، التقدير، التسجيل).",
+        if (ownBooksNow) Text("لديك كتب مضافة بنفسك، فيحسب التطبيق بالصفحة تلقائيًا في كل الشاشات (الرئيسية، الجدول، التقدير، التسجيل).",
             fontSize = 13.sp, color = SubText, modifier = Modifier.padding(horizontal = 18.dp, vertical = 2.dp))
         SettingRow("سطور صفحة الوورد", num(Books.linesPerPage(ctx)) + " سطر", onClick = {
             val presets = listOf(15, 20, 25, 30, 35, 40, 50)
@@ -1966,7 +1978,7 @@ fun SettingsScreenBody(st: AppState, onBack: () -> Unit) {
             Books.setLinesPerPage(ctx, presets[(i + 1) % presets.size])
             st.bump()
         }, icon = Icons.Default.Notes, iconTint = tint(Color(0xFF5D4037)))
-        SettingRow("قبل الميعاد بيوم", icon = Icons.Default.Update, iconTint = tint(Color(0xFF6D4C41)), trailing = {
+        SettingRow("قبل الموعد بيوم", icon = Icons.Default.Update, iconTint = tint(Color(0xFF6D4C41)), trailing = {
             Checkbox(checked = st.store.remBefore, onCheckedChange = { st.store.remBefore = it; st.bump() })
         })
 
@@ -2042,15 +2054,15 @@ fun SettingsScreenBody(st: AppState, onBack: () -> Unit) {
             var checking by remember { mutableStateOf(false) }
             var showUpd by remember { mutableStateOf(false) }
             val uscope = rememberCoroutineScope()
-            SettingRow("التحقق من التحديثات", if (checking) "بيتحقق…" else "اضغط للتحقق", onClick = {
+            SettingRow("التحقق من التحديثات", if (checking) "جارٍ التحقق…" else "اضغط للتحقق", onClick = {
                 if (!checking) {
                     checking = true; checkMsg = null
                     uscope.launch {
                         val latest = Updater.latestCode(ctx)
                         checking = false
                         checkMsg = when {
-                            latest == null -> "مش قادر أوصل لسيرفر التحديثات — اتأكد من الاتصال وجرّب تاني."
-                            latest > Updater.currentCode(ctx) -> "فيه إصدار جديد — هيفتحلك نافذة التحديث"
+                            latest == null -> "تعذّر الاتصال بخادم التحديثات — تحقّق من الاتصال وأعد المحاولة."
+                            latest > Updater.currentCode(ctx) -> "يوجد إصدار جديد — ستُفتح نافذة التحديث"
                             else -> "أنت على أحدث إصدار"
                         }
                         if (latest != null && latest > Updater.currentCode(ctx)) showUpd = true
@@ -2085,7 +2097,7 @@ fun SettingsScreenBody(st: AppState, onBack: () -> Unit) {
             text = {
                 Column {
                     if (st.store.hasOwnBooks()) {
-                        Text("عندك كتب مضافة بنفسك (صفحات ممسوحة)، فنظام الوحدات اتحوّل تلقائيًا للصفحة في التطبيق كله. الاختيار اليدوي بيتفعّل تاني لما تشيل كتبك المضافة.",
+                        Text("لديك كتب مضافة بنفسك (صفحات ممسوحة)، فتحوّل نظام الوحدات تلقائيًا إلى الصفحة في التطبيق كله. ويعود الاختيار اليدوي عند إزالة كتبك المضافة.",
                             fontSize = 14.sp, color = TextDark)
                         return@Column
                     }
@@ -2099,7 +2111,7 @@ fun SettingsScreenBody(st: AppState, onBack: () -> Unit) {
                             Text(label, fontSize = 15.sp, color = TextDark)
                         }
                     }
-                    Text("صفحة التطبيق = ١٠ أحاديث ثابتة، مش رقم صفحة مطبوعة. التسجيل بيتبع الاختيار ده.", fontSize = 13.sp, color = SubText)
+                    Text("صفحة التطبيق = ١٠ أحاديث ثابتة، وليست رقم صفحة مطبوعة. ويتبع التسجيل هذا الاختيار.", fontSize = 13.sp, color = SubText)
                 }
             },
             confirmButton = { TextButton(onClick = { unitDlg = false }) { Text("إغلاق") } })
@@ -2220,7 +2232,7 @@ fun SettingsScreenBody(st: AppState, onBack: () -> Unit) {
                     ColorBar(hue / 360f, hueStops()) { hue = it * 360f }
                     Text("الفتحة", fontSize = 13.sp, color = SubText, modifier = Modifier.padding(top = 8.dp))
                     ColorBar(light, shadeStops(hue)) { light = it }
-                    Text("اسحب البار يمينًا أو شمالًا، ثم اضغط «استخدام».", fontSize = 12.sp, color = SubText,
+                    Text("اسحب الشريط يمينًا أو شمالًا، ثم اضغط «استخدام».", fontSize = 12.sp, color = SubText,
                         modifier = Modifier.padding(top = 6.dp))
                 }
             },
@@ -2346,7 +2358,7 @@ class ReminderReceiver : BroadcastReceiver() {
             val isLate = dayStart(r.nextRev()) < today
             (if (isLate) "⚠ " else "") + Books.nameOf(context, vol) + " · صفحة " + num(pg) + " · " + fmtDate(r.nextRev())
         }
-        if (store.remBefore && tmr > 0) body = body + "\nوبكرة: " + num(tmr) + " صفحة"
+        if (store.remBefore && tmr > 0) body = body + "\nوغدًا: " + num(tmr) + " صفحة"
         val title = "مراجعات اليوم: " + num(rows.size) + (if (late > 0) " (منها " + num(late) + " متأخرة)" else "")
         val i = Intent(context, MainActivity::class.java).putExtra("open_schedule", true)
         val pi = PendingIntent.getActivity(context, 0, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)

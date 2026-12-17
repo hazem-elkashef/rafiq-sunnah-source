@@ -144,7 +144,7 @@ fun BooksScreen(st: AppState, onBack: () -> Unit) {
                         Text("استيراد ملف من الجهاز", fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     }
                     Spacer(Modifier.height(6.dp))
-                    Text("PDF أو وورد (docx) أو صورة. الملف بيتحفظ جوه التطبيق، وتقدر تقراه وتكبّره من غير إنترنت.",
+                    Text("PDF أو وورد (docx) أو صورة. يُحفظ الملف داخل التطبيق، ويمكنك قراءته وتكبيره دون إنترنت.",
                         fontSize = 13.sp, color = SubText)
                     Spacer(Modifier.height(10.dp))
                     OutlinedButton(onClick = { dlg = true }, modifier = Modifier.fillMaxWidth().height(44.dp),
@@ -154,7 +154,7 @@ fun BooksScreen(st: AppState, onBack: () -> Unit) {
                         Text("إضافة مجلد للتتبع", fontSize = 15.sp, fontWeight = FontWeight.Bold)
                     }
                     Spacer(Modifier.height(6.dp))
-                    Text("اسم وعدد صفحات بس، من غير ملف. للتسجيل والمراجعة على مجلد مش موجود عندك.",
+                    Text("الاسم وعدد الصفحات فقط، دون ملف. للتسجيل والمراجعة على مجلد غير موجود لديك.",
                         fontSize = 13.sp, color = SubText)
                     if (msg.isNotBlank()) {
                         Spacer(Modifier.height(8.dp))
@@ -176,8 +176,8 @@ fun BooksScreen(st: AppState, onBack: () -> Unit) {
                 Surface(color = CardBg, modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
                     shape = RoundedCornerShape(10.dp), shadowElevation = 1.dp) {
                     Column(Modifier.padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("مفيش مجلدات من عندك لسه", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = TextDark)
-                        Text("الكتب الثلاثة فوق شغالة من غير ما تضيف حاجة. لو عندك ملف PDF أو وورد أو صورة، اضغط «استيراد ملف من الجهاز».", fontSize = 12.sp,
+                        Text("لا توجد مجلدات مضافة بعد", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = TextDark)
+                        Text("الكتب الثلاثة متاحة دون إضافة شيء. إن كان لديك ملف PDF أو وورد أو صورة، فاضغط «استيراد ملف من الجهاز».", fontSize = 12.sp,
                             color = SubText, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
                     }
                 }
@@ -215,7 +215,7 @@ fun BooksScreen(st: AppState, onBack: () -> Unit) {
         AlertDialog(
             onDismissRequest = { del = null },
             title = { Text("حذف المجلد") },
-            text = { Text("هيتشال «" + d.name + "» من قائمتك. الصفحات اللي سجلتها قبل كده مش هتتمسح.") },
+            text = { Text("سيُزال «" + d.name + "» من قائمتك. والصفحات التي سجّلتها سابقًا لن تُمسح.") },
             confirmButton = { TextButton(onClick = { Books.remove(ctx, d.id); del = null; st.bump() }) { Text("حذف") } },
             dismissButton = { TextButton(onClick = { del = null }) { Text("إلغاء") } }
         )
@@ -263,7 +263,7 @@ private fun AddBookDialog(st: AppState, onClose: () -> Unit) {
                 if (uri != null) {
                     Spacer(Modifier.height(6.dp))
                     Text("مرفق: " + fileName, fontSize = 13.sp, color = SubText)
-                    Text("عدد الصفحات مقدَّر من الملف — عدّله لو مختلف.", fontSize = 13.sp, color = SubText)
+                    Text("عدد الصفحات مقدَّر من الملف — عدّله إن كان مختلفًا.", fontSize = 13.sp, color = SubText)
                 }
                 if (err.isNotBlank()) { Spacer(Modifier.height(6.dp)); Text(err, fontSize = 13.sp, color = LocalPal.current.miss) }
             }
@@ -275,7 +275,7 @@ private fun AddBookDialog(st: AppState, onClose: () -> Unit) {
                 else if (n <= 0) { err = "اكتب عدد الصفحات" }
                 else {
                     val b = Books.add(ctx, name, n, uri)
-                    if (b == null) err = "مش عارف أضيف المجلد" else { st.bump(); onClose() }
+                    if (b == null) err = "تعذّرت إضافة المجلد" else { st.bump(); onClose() }
                 }
             }) { Text("إضافة") }
         },
@@ -308,7 +308,7 @@ fun BookPagesScreen(st: AppState, data: Map<Long, PageRec>, today: Long, bookId:
     }
     if (book == null) {
         AppBar("مجلد", onBack = onBack)
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("المجلد مش موجود", color = SubText) }
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("المجلد غير موجود", color = SubText) }
         return
     }
     AppBar(book.name, onBack = onBack)
@@ -474,7 +474,7 @@ fun BookViewerScreen(st: AppState, bookId: Int, onBack: () -> Unit) {
     if (book == null || !book.hasFile) {
         AppBar(book?.name ?: "قراءة", onBack = onBack)
         Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-            Text("المجلد ده من غير ملف مرفق — التتبع شغال بعدد الصفحات، ومفيش صفحات تتقرا جوه التطبيق.",
+            Text("هذا المجلد بلا ملف مرفق — التتبع بعدد الصفحات، ولا صفحات تُقرأ داخل التطبيق.",
                 color = SubText, fontSize = 14.sp, textAlign = TextAlign.Center)
         }
         return
@@ -560,7 +560,7 @@ fun BookViewerScreen(st: AppState, bookId: Int, onBack: () -> Unit) {
                 }
                 val b = bmp
                 if (b == null) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("بيتجهّز…", color = SubText) }
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("جارٍ التجهيز…", color = SubText) }
                 } else {
                     Box(Modifier.fillMaxSize().background(pal.bg).clipToBounds()
                         .pointerInput(bookId, page) {
@@ -583,7 +583,7 @@ fun BookViewerScreen(st: AppState, bookId: Int, onBack: () -> Unit) {
                 }
                 val b = bmp
                 if (b == null) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("بيتجهّز…", color = SubText) }
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("جارٍ التجهيز…", color = SubText) }
                 } else {
                     Box(Modifier.fillMaxSize().background(pal.bg).clipToBounds()
                         .pointerInput(bookId) {
@@ -612,7 +612,7 @@ fun BookViewerScreen(st: AppState, bookId: Int, onBack: () -> Unit) {
                             }
                             val lines = pages[idx]
                             if (lines.isEmpty()) {
-                                Text("مفيش نص في الصفحة دي من الملف", color = SubText, fontSize = 14.sp)
+                                Text("لا يوجد نص في هذه الصفحة من الملف", color = SubText, fontSize = 14.sp)
                             } else {
                                 lines.forEach { ln ->
                                     Text(ln, fontSize = fs.sp, lineHeight = (fs * 1.9f).sp, color = pal.text,

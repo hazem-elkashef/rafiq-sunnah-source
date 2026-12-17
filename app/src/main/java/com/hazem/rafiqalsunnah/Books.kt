@@ -148,13 +148,13 @@ object Books {
     fun importFile(ctx: Context, uri: Uri): FileImport {
         val kind = kindOf(ctx, uri)
         if (kind == NO_FILE) {
-            return FileImport.Bad("النوع ده مش مدعوم. المسموح: PDF، وورد (docx)، صور.")
+            return FileImport.Bad("هذا النوع غير مدعوم. المسموح: PDF، وورد (docx)، صور.")
         }
         val pages = pagesOf(ctx, uri, kind).coerceAtLeast(1)
         val nm = displayName(ctx, uri).substringBeforeLast('.').trim().ifBlank { "ملف" }
         val b = add(ctx, nm, pages, uri, kind)
-            ?: return FileImport.Bad("مش عارف أقرا الملف أو أحفظه على الجهاز")
-        if (!b.hasFile) return FileImport.Bad("مش عارف أحفظ الملف على الجهاز")
+            ?: return FileImport.Bad("تعذّرت قراءة الملف أو حفظه على الجهاز")
+        if (!b.hasFile) return FileImport.Bad("تعذّر حفظ الملف على الجهاز")
         return FileImport.Ok(b)
     }
 

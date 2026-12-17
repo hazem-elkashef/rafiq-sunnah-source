@@ -294,7 +294,7 @@ private fun HadithActions(h: QHadith, bookName: String, tint: Color, iconsOnly: 
     val copy = {
         val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         cm.setPrimaryClip(ClipData.newPlainText("حديث", hadithShareText(h, bookName)))
-        CopyToastMsg = "اتنسخ الحديث " + num(h.n)
+        CopyToastMsg = "نُسخ الحديث " + num(h.n)
     }
     val share = {
         val i = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, hadithShareText(h, bookName))
@@ -524,12 +524,12 @@ fun ReaderBody(st: AppState, bookV: Int, startHadith: Int, onJump: (Int) -> Unit
         Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
-                    if (filterQ.isNotBlank()) "مفيش حديث في الكتاب ده فيه «" + filterQ + "»" else "الكتاب مش موجود",
+                    if (filterQ.isNotBlank()) "لا يوجد حديث في هذا الكتاب فيه «" + filterQ + "»" else "الكتاب غير موجود",
                     fontSize = 15.sp, fontWeight = FontWeight.Bold, color = TextDark, textAlign = TextAlign.Center
                 )
                 if (filterQ.isNotBlank()) {
                     Spacer(Modifier.height(10.dp))
-                    OutlinedButton(onClick = { rp.filter = ""; filterQ = "" }) { Text("مسح الفلتر") }
+                    OutlinedButton(onClick = { rp.filter = ""; filterQ = "" }) { Text("إزالة الفلتر") }
                 }
             }
         }
@@ -769,7 +769,7 @@ fun ReaderBody(st: AppState, bookV: Int, startHadith: Int, onJump: (Int) -> Unit
             title = { Text("فهرس الكتاب · " + num(indexRows.size)) },
             text = {
                 if (indexRows.isEmpty()) {
-                    Text("مفيش فهرس للكتاب ده", fontSize = 14.sp, color = SubText)
+                    Text("لا يوجد فهرس لهذا الكتاب", fontSize = 14.sp, color = SubText)
                 } else {
                     BookIndexList(indexRows, onPick = { row ->
                         idxDlg = false
@@ -842,7 +842,7 @@ fun ReaderBody(st: AppState, bookV: Int, startHadith: Int, onJump: (Int) -> Unit
                         label = { Text("رقم الحديث أو كلمة في الحديث") }, modifier = Modifier.fillMaxWidth())
                     Spacer(Modifier.height(6.dp))
                     if (q.isNotEmpty()) {
-                        Text(if (results.isEmpty()) "مفيش نتائج" else num(results.size) + " نتيجة",
+                        Text(if (results.isEmpty()) "لا توجد نتائج" else num(results.size) + " نتيجة",
                             fontSize = 12.sp, color = if (results.isEmpty()) pal.miss else SubText)
                     }
                     LazyColumn(Modifier.heightIn(max = 330.dp)) {
@@ -885,7 +885,7 @@ fun ReadPickScreen(st: AppState, onBack: () -> Unit) {
         )
         Text(
             if (q.isBlank()) "اختَر كتابًا لتقرأه. آخر موضع وصلت إليه محفوظ لكل كتاب على حدة."
-            else "الفلتر شغّال: كل كتاب هيتفتح على الأحاديث اللي فيها «" + q + "» بس. امسحه عشان ترجع للكتاب كامل.",
+            else "الفلتر مُفعَّل: سيُفتح كل كتاب على الأحاديث التي فيها «" + q + "» فقط. أزله للعودة إلى الكتاب كاملًا.",
             fontSize = 13.sp, color = if (q.isBlank()) SubText else pal.mem, lineHeight = 19.sp,
             modifier = Modifier.padding(bottom = 6.dp))
         val unit = st.store.unit
@@ -908,7 +908,7 @@ fun ReadPickScreen(st: AppState, onBack: () -> Unit) {
                             Text(bk.name, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = pal.mem)
                             Text(
                                 if (q.isBlank()) num(count) + " حديثًا" + (if (last > 0) " · آخر موضع: الحديث " + num(last) else "")
-                                else if (match == 0) "مفيش نتائج للفلتر في الكتاب ده"
+                                else if (match == 0) "لا توجد نتائج للفلتر في هذا الكتاب"
                                 else num(match) + " نتيجة للفلتر من " + num(count) + " حديثًا",
                                 fontSize = 12.sp, color = if (q.isNotBlank() && match == 0) pal.miss else SubText,
                                 modifier = Modifier.padding(top = 2.dp))
